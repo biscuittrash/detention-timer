@@ -1,0 +1,958 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="description" content="Simple offline detention timer for your phone. 2 hours free, then $50/hour prorated, with big Start and Stop buttons." />
+  <meta name="theme-color" content="#f4f2ee" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#121417" media="(prefers-color-scheme: dark)" />
+  <title>Detention Timer</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+    }
+
+    body {
+      /* Adapts to host theme variables inside preview panes and phone light/dark mode standalone */
+      --dt-bg: var(--background, #f4f2ee);
+      --dt-surface: var(--card, #ffffff);
+      --dt-surface-muted: var(--secondary, #ebe7e0);
+      --dt-border: var(--border, #dcd6cc);
+      --dt-text: var(--foreground, #17191c);
+      --dt-muted: var(--muted-foreground, #5f656e);
+      --dt-free: #0f766e;
+      --dt-free-soft: rgba(15, 118, 110, 0.12);
+      --dt-billable: #b45309;
+      --dt-billable-soft: rgba(180, 83, 9, 0.13);
+      --dt-start: #15803d;
+      --dt-start-pressed: #166534;
+      --dt-start-text: #ffffff;
+      --dt-stop: #dc2626;
+      --dt-stop-pressed: #b91c1c;
+      --dt-stop-text: #ffffff;
+      --dt-disabled-bg: #e2ded6;
+      --dt-disabled-text: #8b8f96;
+      --dt-shadow: 0 12px 32px rgba(20, 22, 26, 0.07), 0 1px 3px rgba(20, 22, 26, 0.05);
+      --dt-track: #e4dfd7;
+
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--dt-bg);
+      color: var(--dt-text);
+      line-height: 1.4;
+      display: flex;
+      justify-content: center;
+      align-items: stretch;
+      min-height: 100vh;
+      min-height: 100dvh;
+      padding:
+        max(16px, env(safe-area-inset-top))
+        max(16px, env(safe-area-inset-right))
+        max(20px, env(safe-area-inset-bottom))
+        max(16px, env(safe-area-inset-left));
+    }
+
+    @media (prefers-color-scheme: dark) {
+      body {
+        --dt-bg: var(--background, #111316);
+        --dt-surface: var(--card, #191d22);
+        --dt-surface-muted: var(--secondary, #232830);
+        --dt-border: var(--border, #2d333c);
+        --dt-text: var(--foreground, #f2f4f7);
+        --dt-muted: var(--muted-foreground, #98a1ae);
+        --dt-free: #2dd4bf;
+        --dt-free-soft: rgba(45, 212, 191, 0.14);
+        --dt-billable: #fbbf24;
+        --dt-billable-soft: rgba(251, 191, 36, 0.14);
+        --dt-start: #16a34a;
+        --dt-start-pressed: #15803d;
+        --dt-stop: #ef4444;
+        --dt-stop-pressed: #dc2626;
+        --dt-disabled-bg: #232830;
+        --dt-disabled-text: #656e7b;
+        --dt-shadow: 0 18px 40px rgba(0, 0, 0, 0.35), 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+        --dt-track: #262c35;
+      }
+    }
+
+    .app {
+      width: 100%;
+      max-width: 440px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 20px;
+    }
+
+    .header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 4px 2px 0;
+    }
+
+    .title {
+      margin: 0;
+      font-size: 1.125rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .rate-note {
+      font-size: 0.875rem;
+      color: var(--dt-muted);
+      font-weight: 500;
+      white-space: nowrap;
+    }
+
+    .readout-card {
+      background: var(--dt-surface);
+      border: 1px solid var(--dt-border);
+      border-radius: 24px;
+      padding: 24px 20px 22px;
+      box-shadow: var(--dt-shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .status-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 28px;
+    }
+
+    .status-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.875rem;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      color: var(--dt-muted);
+    }
+
+    .status-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--dt-muted);
+      flex-shrink: 0;
+      transition: background-color 0.2s ease, transform 0.2s ease;
+    }
+
+    body[data-phase="free"] .status-label {
+      color: var(--dt-free);
+    }
+
+    body[data-phase="free"] .status-dot {
+      background: var(--dt-free);
+    }
+
+    body[data-phase="billable"] .status-label {
+      color: var(--dt-billable);
+    }
+
+    body[data-phase="billable"] .status-dot {
+      background: var(--dt-billable);
+    }
+
+    body[data-running="true"] .status-dot {
+      animation: pulse 1.6s ease-in-out infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+
+    .phase-detail {
+      font-size: 0.875rem;
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+      color: var(--dt-muted);
+      text-align: right;
+    }
+
+    .metric-block {
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .metric-caption {
+      font-size: 0.8125rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--dt-muted);
+    }
+
+    .timer-display {
+      margin: 0;
+      font-size: clamp(3.15rem, 15vw, 4.25rem);
+      font-weight: 800;
+      line-height: 1.04;
+      letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums;
+      color: var(--dt-text);
+    }
+
+    .divider {
+      height: 1px;
+      background: var(--dt-border);
+      width: 100%;
+    }
+
+    .pay-block {
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 4px 0;
+    }
+
+    .pay-display {
+      margin: 0;
+      font-size: clamp(2.85rem, 13.5vw, 3.8rem);
+      font-weight: 800;
+      line-height: 1.06;
+      letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums;
+      color: var(--dt-text);
+      transition: color 0.2s ease;
+    }
+
+    body[data-phase="billable"] .pay-display {
+      color: var(--dt-billable);
+    }
+
+    .pay-sub {
+      font-size: 0.875rem;
+      color: var(--dt-muted);
+      font-variant-numeric: tabular-nums;
+      min-height: 1.25em;
+    }
+
+    .progress-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 8px;
+      background: var(--dt-track);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: var(--dt-free);
+      transition: width 0.25s linear, background-color 0.25s ease;
+    }
+
+    body[data-phase="billable"] .progress-fill {
+      background: var(--dt-billable);
+    }
+
+    .progress-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.75rem;
+      color: var(--dt-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .timestamps {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      padding-top: 14px;
+      border-top: 1px solid var(--dt-border);
+      text-align: center;
+    }
+
+    .ts-item {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .ts-label {
+      font-size: 0.75rem;
+      color: var(--dt-muted);
+      font-weight: 500;
+    }
+
+    .ts-value {
+      font-size: 0.875rem;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--dt-text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .controls {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-top: auto;
+    }
+
+    .primary-buttons {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .btn-big {
+      appearance: none;
+      border: none;
+      border-radius: 20px;
+      min-height: 82px;
+      padding: 18px 16px;
+      font-family: inherit;
+      font-size: 1.5rem;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.08s ease, background-color 0.15s ease, opacity 0.15s ease, box-shadow 0.15s ease;
+      touch-action: manipulation;
+      user-select: none;
+    }
+
+    .btn-big:active:not(:disabled) {
+      transform: scale(0.97);
+    }
+
+    .btn-start {
+      background: var(--dt-start);
+      color: var(--dt-start-text);
+      box-shadow: 0 6px 18px rgba(21, 128, 61, 0.25);
+    }
+
+    .btn-start:active:not(:disabled) {
+      background: var(--dt-start-pressed);
+    }
+
+    .btn-stop {
+      background: var(--dt-stop);
+      color: var(--dt-stop-text);
+      box-shadow: 0 6px 18px rgba(220, 38, 38, 0.24);
+    }
+
+    .btn-stop:active:not(:disabled) {
+      background: var(--dt-stop-pressed);
+    }
+
+    .btn-big:disabled {
+      background: var(--dt-disabled-bg);
+      color: var(--dt-disabled-text);
+      box-shadow: none;
+      cursor: not-allowed;
+    }
+
+    .btn-big:focus-visible,
+    .btn-secondary:focus-visible {
+      outline: 3px solid var(--dt-text);
+      outline-offset: 2px;
+    }
+
+    .secondary-buttons {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .btn-secondary {
+      appearance: none;
+      background: var(--dt-surface-muted);
+      color: var(--dt-text);
+      border: 1px solid var(--dt-border);
+      border-radius: 14px;
+      min-height: 48px;
+      padding: 10px 14px;
+      font-family: inherit;
+      font-size: 0.9375rem;
+      font-weight: 600;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.08s ease;
+    }
+
+    .btn-secondary:active:not(:disabled) {
+      transform: scale(0.98);
+    }
+
+    .btn-secondary:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-secondary.confirming {
+      background: var(--dt-stop);
+      color: #ffffff;
+      border-color: var(--dt-stop);
+    }
+
+    .footer-note {
+      text-align: center;
+      font-size: 0.8125rem;
+      color: var(--dt-muted);
+      margin: 0;
+      min-height: 1.2em;
+    }
+
+    @media (max-width: 360px) {
+      .title {
+        font-size: 1rem;
+        white-space: nowrap;
+      }
+
+      .rate-note {
+        font-size: 0.8125rem;
+      }
+
+      .btn-big {
+        font-size: 1.3125rem;
+        padding: 14px 12px;
+      }
+    }
+
+    @media (max-height: 680px) {
+      body {
+        padding-top: max(10px, env(safe-area-inset-top));
+        padding-bottom: max(10px, env(safe-area-inset-bottom));
+      }
+
+      .app {
+        gap: 10px;
+      }
+
+      .header {
+        padding-top: 0;
+      }
+
+      .readout-card {
+        padding: 14px 16px 12px;
+        gap: 10px;
+        border-radius: 20px;
+      }
+
+      .timer-display {
+        font-size: clamp(2.5rem, 12.5vw, 3.15rem);
+      }
+
+      .pay-display {
+        font-size: clamp(2.3rem, 11.5vw, 2.9rem);
+      }
+
+      .pay-block {
+        padding: 0;
+      }
+
+      .timestamps {
+        padding-top: 8px;
+      }
+
+      .controls {
+        gap: 8px;
+      }
+
+      .btn-big {
+        min-height: 62px;
+        border-radius: 16px;
+      }
+
+      .btn-secondary {
+        min-height: 40px;
+        padding: 8px 12px;
+      }
+
+      .footer-note {
+        font-size: 0.75rem;
+      }
+    }
+  </style>
+</head>
+<body data-phase="idle" data-running="false">
+  <main class="app">
+    <header class="header">
+      <h1 class="title">Detention Timer</h1>
+      <span class="rate-note">2 hrs free · $50/hr after</span>
+    </header>
+
+    <section class="readout-card" aria-label="Detention time and pay owed">
+      <div class="status-row">
+        <span class="status-label" id="statusLabel">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="statusText">Ready</span>
+        </span>
+        <span class="phase-detail" id="phaseDetail">2:00:00 free</span>
+      </div>
+
+      <div class="metric-block">
+        <span class="metric-caption">Elapsed Time</span>
+        <output class="timer-display" id="timerDisplay" aria-live="off">0:00:00</output>
+      </div>
+
+      <div class="divider" role="presentation"></div>
+
+      <div class="pay-block">
+        <span class="metric-caption">Pay Owed</span>
+        <output class="pay-display" id="payDisplay" aria-live="polite">$0.00</output>
+        <span class="pay-sub" id="paySub">Billing starts after 2 hours</span>
+      </div>
+
+      <div class="progress-wrap" aria-hidden="true">
+        <div class="progress-track">
+          <div class="progress-fill" id="progressFill"></div>
+        </div>
+        <div class="progress-labels">
+          <span>0:00</span>
+          <span>2:00 free</span>
+        </div>
+      </div>
+
+      <div class="timestamps" aria-label="Session timestamps">
+        <div class="ts-item">
+          <span class="ts-label">Started</span>
+          <span class="ts-value" id="startedAt">—</span>
+        </div>
+        <div class="ts-item">
+          <span class="ts-label">Billable at</span>
+          <span class="ts-value" id="billableAt">—</span>
+        </div>
+        <div class="ts-item">
+          <span class="ts-label">Stopped</span>
+          <span class="ts-value" id="stoppedAt">—</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="controls" aria-label="Timer controls">
+      <div class="primary-buttons">
+        <button type="button" class="btn-big btn-start" id="startBtn">Start</button>
+        <button type="button" class="btn-big btn-stop" id="stopBtn" disabled>Stop</button>
+      </div>
+
+      <div class="secondary-buttons">
+        <button type="button" class="btn-secondary" id="copyBtn" disabled>Copy Summary</button>
+        <button type="button" class="btn-secondary" id="resetBtn" disabled>Reset</button>
+      </div>
+
+      <p class="footer-note" id="feedback" role="status" aria-live="polite">Saved automatically on this phone.</p>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const FREE_SECONDS = 2 * 60 * 60; // 2 hours = 7,200 seconds
+      const FREE_MS = FREE_SECONDS * 1000;
+      const HOURLY_RATE = 50; // $50 per hour after free time
+      const STORAGE_KEY = "detention_timer_state_v1";
+      const RESET_CONFIRM_MS = 3500;
+
+      const defaultState = () => ({
+        running: false,
+        accumulatedMs: 0,
+        startedAt: null,       // timestamp (ms) when current running segment began
+        firstStartedAt: null,  // timestamp (ms) of very first Start in this session
+        stoppedAt: null        // timestamp (ms) when last Stop was tapped
+      });
+
+      function calculateDetention(elapsedMs) {
+        const safeMs = Math.max(0, Number.isFinite(elapsedMs) ? elapsedMs : 0);
+        const totalSeconds = Math.floor(safeMs / 1000);
+        const freeRemainingSeconds = Math.max(0, FREE_SECONDS - totalSeconds);
+        const billableSeconds = Math.max(0, totalSeconds - FREE_SECONDS);
+        const owedDollars = (billableSeconds / 3600) * HOURLY_RATE;
+        const freeProgressPct = Math.min(100, (safeMs / FREE_MS) * 100);
+        const phase =
+          totalSeconds === 0
+            ? "idle"
+            : totalSeconds < FREE_SECONDS
+              ? "free"
+              : "billable";
+
+        return {
+          totalSeconds,
+          freeRemainingSeconds,
+          billableSeconds,
+          owedDollars,
+          freeProgressPct,
+          phase
+        };
+      }
+
+      function formatDuration(totalSeconds) {
+        const s = Math.max(0, Math.floor(totalSeconds));
+        const hrs = Math.floor(s / 3600);
+        const mins = Math.floor((s % 3600) / 60);
+        const secs = s % 60;
+        return `${hrs}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+      }
+
+      function formatShortDuration(totalSeconds) {
+        const s = Math.max(0, Math.floor(totalSeconds));
+        const hrs = Math.floor(s / 3600);
+        const mins = Math.floor((s % 3600) / 60);
+        const secs = s % 60;
+        if (hrs > 0) {
+          return `${hrs}h ${mins}m`;
+        }
+        if (mins > 0) {
+          return `${mins}m ${secs}s`;
+        }
+        return `${secs}s`;
+      }
+
+      function formatMoney(amount) {
+        return new Intl.NumberFormat("en-US", {
+          style: "currency",
+          currency: "USD",
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2
+        }).format(amount);
+      }
+
+      function formatClock(ts) {
+        if (!ts || !Number.isFinite(ts)) return "—";
+        return new Date(ts).toLocaleTimeString([], {
+          hour: "numeric",
+          minute: "2-digit"
+        });
+      }
+
+      function sanitizeState(raw) {
+        if (!raw || typeof raw !== "object") return defaultState();
+        const accumulatedMs =
+          typeof raw.accumulatedMs === "number" && Number.isFinite(raw.accumulatedMs) && raw.accumulatedMs >= 0
+            ? raw.accumulatedMs
+            : 0;
+        const startedAt =
+          typeof raw.startedAt === "number" && Number.isFinite(raw.startedAt)
+            ? raw.startedAt
+            : null;
+        const firstStartedAt =
+          typeof raw.firstStartedAt === "number" && Number.isFinite(raw.firstStartedAt)
+            ? raw.firstStartedAt
+            : null;
+        const stoppedAt =
+          typeof raw.stoppedAt === "number" && Number.isFinite(raw.stoppedAt)
+            ? raw.stoppedAt
+            : null;
+        const running = Boolean(raw.running) && startedAt !== null;
+
+        return { running, accumulatedMs, startedAt, firstStartedAt, stoppedAt };
+      }
+
+      function loadState() {
+        try {
+          const saved = window.localStorage.getItem(STORAGE_KEY);
+          if (!saved) return defaultState();
+          return sanitizeState(JSON.parse(saved));
+        } catch (_err) {
+          return defaultState();
+        }
+      }
+
+      function saveState(nextState) {
+        try {
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
+        } catch (_err) {
+          // Storage unavailable (e.g., private mode restriction); timer still works in memory.
+        }
+      }
+
+      function clearSavedState() {
+        try {
+          window.localStorage.removeItem(STORAGE_KEY);
+        } catch (_err) {
+          // Ignore storage removal errors.
+        }
+      }
+
+      function getElapsedMs(currentState, nowMs) {
+        if (!currentState.running || currentState.startedAt === null) {
+          return currentState.accumulatedMs;
+        }
+        return currentState.accumulatedMs + Math.max(0, nowMs - currentState.startedAt);
+      }
+
+      // Expose pure helpers on window for lightweight verification testing without affecting UI.
+      window.__DETENTION_CALC__ = {
+        FREE_SECONDS,
+        HOURLY_RATE,
+        STORAGE_KEY,
+        calculateDetention,
+        formatDuration,
+        formatMoney,
+        getElapsedMs,
+        sanitizeState
+      };
+
+      const el = {
+        statusText: document.getElementById("statusText"),
+        phaseDetail: document.getElementById("phaseDetail"),
+        timerDisplay: document.getElementById("timerDisplay"),
+        payDisplay: document.getElementById("payDisplay"),
+        paySub: document.getElementById("paySub"),
+        progressFill: document.getElementById("progressFill"),
+        startedAt: document.getElementById("startedAt"),
+        billableAt: document.getElementById("billableAt"),
+        stoppedAt: document.getElementById("stoppedAt"),
+        startBtn: document.getElementById("startBtn"),
+        stopBtn: document.getElementById("stopBtn"),
+        copyBtn: document.getElementById("copyBtn"),
+        resetBtn: document.getElementById("resetBtn"),
+        feedback: document.getElementById("feedback")
+      };
+
+      let state = loadState();
+      let tickInterval = null;
+      let resetConfirmTimer = null;
+      let feedbackTimer = null;
+      let isConfirmingReset = false;
+
+      function showFeedback(message, persistMs = 2800) {
+        el.feedback.textContent = message;
+        if (feedbackTimer) {
+          clearTimeout(feedbackTimer);
+          feedbackTimer = null;
+        }
+        if (persistMs > 0) {
+          feedbackTimer = setTimeout(() => {
+            el.feedback.textContent = "Saved automatically on this phone.";
+          }, persistMs);
+        }
+      }
+
+      function cancelResetConfirm() {
+        isConfirmingReset = false;
+        if (resetConfirmTimer) {
+          clearTimeout(resetConfirmTimer);
+          resetConfirmTimer = null;
+        }
+        el.resetBtn.classList.remove("confirming");
+        el.resetBtn.textContent = "Reset";
+      }
+
+      function render() {
+        const now = Date.now();
+        const elapsedMs = getElapsedMs(state, now);
+        const calc = calculateDetention(elapsedMs);
+        const hasSession = state.running || elapsedMs > 0 || state.firstStartedAt !== null;
+
+        const visualPhase =
+          calc.phase === "idle" && state.running ? "free" : calc.phase;
+
+        document.body.dataset.phase = visualPhase;
+        document.body.dataset.running = String(state.running);
+
+        el.timerDisplay.textContent = formatDuration(calc.totalSeconds);
+        el.payDisplay.textContent = formatMoney(calc.owedDollars);
+        el.progressFill.style.width = `${calc.freeProgressPct}%`;
+
+        if (visualPhase === "idle") {
+          el.statusText.textContent = "Ready";
+          el.phaseDetail.textContent = "2:00:00 free";
+          el.paySub.textContent = "Billing starts after 2 hours";
+        } else if (visualPhase === "free") {
+          el.statusText.textContent = state.running ? "Free time" : "Paused · Free time";
+          el.phaseDetail.textContent = `${formatDuration(calc.freeRemainingSeconds)} free left`;
+          el.paySub.textContent = `Billing starts in ${formatShortDuration(calc.freeRemainingSeconds)}`;
+        } else {
+          el.statusText.textContent = state.running ? "Billable detention" : "Stopped · Billable";
+          el.phaseDetail.textContent = `${formatDuration(calc.billableSeconds)} billable`;
+          el.paySub.textContent = `${formatDuration(calc.billableSeconds)} × $50/hr prorated`;
+        }
+
+        el.startedAt.textContent = formatClock(state.firstStartedAt);
+
+        if (state.firstStartedAt) {
+          // Wall-clock time when the 2-hour free window ends (or ended), accounting for any pauses.
+          const billableWallClock = state.running
+            ? now + (FREE_MS - elapsedMs)
+            : state.stoppedAt
+              ? state.stoppedAt + (FREE_MS - elapsedMs)
+              : state.firstStartedAt + FREE_MS;
+          el.billableAt.textContent = formatClock(billableWallClock);
+        } else {
+          el.billableAt.textContent = "—";
+        }
+
+        el.stoppedAt.textContent = state.running ? "—" : formatClock(state.stoppedAt);
+
+        el.startBtn.disabled = state.running;
+        el.startBtn.textContent = !state.running && elapsedMs > 0 ? "Resume" : "Start";
+        el.stopBtn.disabled = !state.running;
+        el.copyBtn.disabled = !hasSession;
+        el.resetBtn.disabled = !hasSession;
+
+        if (state.running) {
+          document.title = `${formatMoney(calc.owedDollars)} · ${formatDuration(calc.totalSeconds)} — Detention Timer`;
+        } else if (hasSession) {
+          document.title = `${formatMoney(calc.owedDollars)} (Stopped) — Detention Timer`;
+        } else {
+          document.title = "Detention Timer";
+        }
+      }
+
+      function startTicker() {
+        stopTicker();
+        tickInterval = setInterval(render, 250);
+      }
+
+      function stopTicker() {
+        if (tickInterval !== null) {
+          clearInterval(tickInterval);
+          tickInterval = null;
+        }
+      }
+
+      function handleStart() {
+        if (state.running) return;
+        cancelResetConfirm();
+        const now = Date.now();
+        state.running = true;
+        state.startedAt = now;
+        if (state.firstStartedAt === null) {
+          state.firstStartedAt = now;
+        }
+        state.stoppedAt = null;
+        saveState(state);
+        startTicker();
+        render();
+        showFeedback("Timer running.", 2000);
+      }
+
+      function handleStop() {
+        if (!state.running) return;
+        cancelResetConfirm();
+        const now = Date.now();
+        state.accumulatedMs = getElapsedMs(state, now);
+        state.running = false;
+        state.startedAt = null;
+        state.stoppedAt = now;
+        saveState(state);
+        stopTicker();
+        render();
+        showFeedback("Timer stopped. Pay owed is locked in.", 3000);
+      }
+
+      function handleReset() {
+        if (el.resetBtn.disabled) return;
+        if (!isConfirmingReset) {
+          isConfirmingReset = true;
+          el.resetBtn.classList.add("confirming");
+          el.resetBtn.textContent = "Tap again";
+          showFeedback("Tap Reset again to clear this session.", RESET_CONFIRM_MS);
+          resetConfirmTimer = setTimeout(() => {
+            cancelResetConfirm();
+          }, RESET_CONFIRM_MS);
+          return;
+        }
+
+        cancelResetConfirm();
+        stopTicker();
+        state = defaultState();
+        clearSavedState();
+        render();
+        showFeedback("Timer reset.", 2000);
+      }
+
+      async function handleCopy() {
+        const now = Date.now();
+        const elapsedMs = getElapsedMs(state, now);
+        const calc = calculateDetention(elapsedMs);
+        const parts = [
+          `Detention: ${formatDuration(calc.totalSeconds)} (${formatDuration(calc.billableSeconds)} billable)`,
+          `Pay owed: ${formatMoney(calc.owedDollars)} (2 hrs free, $50/hr after)`
+        ];
+        if (state.firstStartedAt) {
+          const endText = state.running
+            ? "Still running"
+            : state.stoppedAt
+              ? `Stopped ${formatClock(state.stoppedAt)}`
+              : "Stopped";
+          parts.push(`Started ${formatClock(state.firstStartedAt)} · ${endText}`);
+        }
+        const summary = parts.join(" | ");
+
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(summary);
+          } else {
+            throw new Error("Clipboard API unavailable");
+          }
+          showFeedback("Summary copied to clipboard.", 2800);
+        } catch (_err) {
+          const textarea = document.createElement("textarea");
+          textarea.value = summary;
+          textarea.setAttribute("readonly", "");
+          textarea.style.position = "fixed";
+          textarea.style.opacity = "0";
+          document.body.appendChild(textarea);
+          textarea.select();
+          try {
+            document.execCommand("copy");
+            showFeedback("Summary copied to clipboard.", 2800);
+          } catch (_copyErr) {
+            showFeedback(summary, 6000);
+          } finally {
+            document.body.removeChild(textarea);
+          }
+        }
+      }
+
+      el.startBtn.addEventListener("click", handleStart);
+      el.stopBtn.addEventListener("click", handleStop);
+      el.resetBtn.addEventListener("click", handleReset);
+      el.copyBtn.addEventListener("click", handleCopy);
+
+      // Re-sync immediately when phone screen wakes up or tab becomes visible again.
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) render();
+      });
+      window.addEventListener("focus", render);
+      window.addEventListener("storage", (event) => {
+        if (event.key === STORAGE_KEY) {
+          state = loadState();
+          if (state.running) startTicker();
+          else stopTicker();
+          render();
+        }
+      });
+
+      if (state.running) {
+        startTicker();
+      }
+      render();
+    })();
+  </script>
+</body>
+</html>
