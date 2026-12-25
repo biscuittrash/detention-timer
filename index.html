@@ -3,9 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="description" content="Simple offline detention timer for your phone. 2 hours free, then $50/hour prorated, with big Start and Stop buttons." />
+  <meta name="description" content="Offline-ready mobile detention timer with load tracking, appointment-based free time, segment pause log, editable rates, and full dates." />
   <meta name="theme-color" content="#f4f2ee" media="(prefers-color-scheme: light)" />
-  <meta name="theme-color" content="#121417" media="(prefers-color-scheme: dark)" />
+  <meta name="theme-color" content="#111316" media="(prefers-color-scheme: dark)" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Detention Timer" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
   <title>Detention Timer</title>
   <style>
     *, *::before, *::after {
@@ -24,13 +30,17 @@
       --dt-bg: var(--background, #f4f2ee);
       --dt-surface: var(--card, #ffffff);
       --dt-surface-muted: var(--secondary, #ebe7e0);
+      --dt-input-bg: var(--background, #f9f8f5);
       --dt-border: var(--border, #dcd6cc);
       --dt-text: var(--foreground, #17191c);
       --dt-muted: var(--muted-foreground, #5f656e);
       --dt-free: #0f766e;
-      --dt-free-soft: rgba(15, 118, 110, 0.12);
+      --dt-wait: #475569;
       --dt-billable: #b45309;
-      --dt-billable-soft: rgba(180, 83, 9, 0.13);
+      --dt-warn-bg: rgba(220, 38, 38, 0.1);
+      --dt-warn-border: rgba(220, 38, 38, 0.35);
+      --dt-warn-text: #b91c1c;
+      --dt-ok-text: #15803d;
       --dt-start: #15803d;
       --dt-start-pressed: #166534;
       --dt-start-text: #ffffff;
@@ -52,9 +62,9 @@
       min-height: 100vh;
       min-height: 100dvh;
       padding:
-        max(16px, env(safe-area-inset-top))
+        max(14px, env(safe-area-inset-top))
         max(16px, env(safe-area-inset-right))
-        max(20px, env(safe-area-inset-bottom))
+        max(18px, env(safe-area-inset-bottom))
         max(16px, env(safe-area-inset-left));
     }
 
@@ -63,13 +73,17 @@
         --dt-bg: var(--background, #111316);
         --dt-surface: var(--card, #191d22);
         --dt-surface-muted: var(--secondary, #232830);
+        --dt-input-bg: var(--background, #13161b);
         --dt-border: var(--border, #2d333c);
         --dt-text: var(--foreground, #f2f4f7);
         --dt-muted: var(--muted-foreground, #98a1ae);
         --dt-free: #2dd4bf;
-        --dt-free-soft: rgba(45, 212, 191, 0.14);
+        --dt-wait: #cbd5e1;
         --dt-billable: #fbbf24;
-        --dt-billable-soft: rgba(251, 191, 36, 0.14);
+        --dt-warn-bg: rgba(239, 68, 68, 0.14);
+        --dt-warn-border: rgba(239, 68, 68, 0.42);
+        --dt-warn-text: #fca5a5;
+        --dt-ok-text: #4ade80;
         --dt-start: #16a34a;
         --dt-start-pressed: #15803d;
         --dt-stop: #ef4444;
@@ -83,19 +97,25 @@
 
     .app {
       width: 100%;
-      max-width: 440px;
+      max-width: 460px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      gap: 20px;
+      gap: 14px;
+    }
+
+    .top-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
     }
 
     .header {
       display: flex;
       align-items: baseline;
       justify-content: space-between;
-      gap: 12px;
-      padding: 4px 2px 0;
+      gap: 10px;
+      padding: 2px 2px 0;
     }
 
     .title {
@@ -103,40 +123,90 @@
       font-size: 1.125rem;
       font-weight: 700;
       letter-spacing: -0.02em;
+      white-space: nowrap;
     }
 
-    .rate-note {
+    .rate-btn {
+      appearance: none;
+      background: transparent;
+      border: none;
+      padding: 2px 4px;
+      margin: 0 -4px;
+      font-family: inherit;
       font-size: 0.875rem;
       color: var(--dt-muted);
-      font-weight: 500;
+      font-weight: 600;
       white-space: nowrap;
+      cursor: pointer;
+      border-radius: 6px;
+      text-decoration: underline;
+      text-decoration-color: var(--dt-border);
+      text-underline-offset: 3px;
+    }
+
+    .rate-btn:focus-visible {
+      outline: 2px solid var(--dt-text);
+      outline-offset: 2px;
+    }
+
+    .load-strip {
+      display: none;
+      font-size: 0.8125rem;
+      font-weight: 600;
+      color: var(--dt-muted);
+      background: var(--dt-surface-muted);
+      border: 1px solid var(--dt-border);
+      border-radius: 12px;
+      padding: 7px 12px;
+      line-height: 1.35;
+      word-break: break-word;
+    }
+
+    .load-strip.visible {
+      display: block;
+    }
+
+    .storage-banner {
+      display: none;
+      font-size: 0.8125rem;
+      font-weight: 600;
+      color: var(--dt-warn-text);
+      background: var(--dt-warn-bg);
+      border: 1px solid var(--dt-warn-border);
+      border-radius: 12px;
+      padding: 9px 12px;
+      line-height: 1.35;
+    }
+
+    .storage-banner.visible {
+      display: block;
     }
 
     .readout-card {
       background: var(--dt-surface);
       border: 1px solid var(--dt-border);
       border-radius: 24px;
-      padding: 24px 20px 22px;
+      padding: 20px 18px 18px;
       box-shadow: var(--dt-shadow);
       display: flex;
       flex-direction: column;
-      gap: 20px;
+      gap: 16px;
     }
 
     .status-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      min-height: 28px;
+      gap: 10px;
+      min-height: 24px;
     }
 
     .status-label {
       display: inline-flex;
       align-items: center;
-      gap: 8px;
+      gap: 7px;
       font-size: 0.875rem;
-      font-weight: 600;
+      font-weight: 650;
       letter-spacing: 0.01em;
       color: var(--dt-muted);
     }
@@ -148,6 +218,14 @@
       background: var(--dt-muted);
       flex-shrink: 0;
       transition: background-color 0.2s ease, transform 0.2s ease;
+    }
+
+    body[data-phase="waiting"] .status-label {
+      color: var(--dt-wait);
+    }
+
+    body[data-phase="waiting"] .status-dot {
+      background: var(--dt-wait);
     }
 
     body[data-phase="free"] .status-label {
@@ -176,7 +254,7 @@
     }
 
     .phase-detail {
-      font-size: 0.875rem;
+      font-size: 0.8125rem;
       font-variant-numeric: tabular-nums;
       font-weight: 600;
       color: var(--dt-muted);
@@ -187,12 +265,12 @@
       text-align: center;
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 2px;
     }
 
     .metric-caption {
-      font-size: 0.8125rem;
-      font-weight: 600;
+      font-size: 0.75rem;
+      font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.08em;
       color: var(--dt-muted);
@@ -200,9 +278,9 @@
 
     .timer-display {
       margin: 0;
-      font-size: clamp(3.15rem, 15vw, 4.25rem);
+      font-size: clamp(3rem, 14vw, 4rem);
       font-weight: 800;
-      line-height: 1.04;
+      line-height: 1.05;
       letter-spacing: -0.03em;
       font-variant-numeric: tabular-nums;
       color: var(--dt-text);
@@ -218,13 +296,12 @@
       text-align: center;
       display: flex;
       flex-direction: column;
-      gap: 4px;
-      padding: 4px 0;
+      gap: 3px;
     }
 
     .pay-display {
       margin: 0;
-      font-size: clamp(2.85rem, 13.5vw, 3.8rem);
+      font-size: clamp(2.7rem, 12.5vw, 3.6rem);
       font-weight: 800;
       line-height: 1.06;
       letter-spacing: -0.03em;
@@ -238,7 +315,7 @@
     }
 
     .pay-sub {
-      font-size: 0.875rem;
+      font-size: 0.8125rem;
       color: var(--dt-muted);
       font-variant-numeric: tabular-nums;
       min-height: 1.25em;
@@ -247,7 +324,7 @@
     .progress-wrap {
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 5px;
     }
 
     .progress-track {
@@ -266,6 +343,10 @@
       transition: width 0.25s linear, background-color 0.25s ease;
     }
 
+    body[data-phase="waiting"] .progress-fill {
+      background: var(--dt-wait);
+    }
+
     body[data-phase="billable"] .progress-fill {
       background: var(--dt-billable);
     }
@@ -281,8 +362,8 @@
     .timestamps {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
-      gap: 8px;
-      padding-top: 14px;
+      gap: 6px;
+      padding-top: 12px;
       border-top: 1px solid var(--dt-border);
       text-align: center;
     }
@@ -290,7 +371,7 @@
     .ts-item {
       display: flex;
       flex-direction: column;
-      gap: 2px;
+      gap: 1px;
       min-width: 0;
     }
 
@@ -300,20 +381,248 @@
       font-weight: 500;
     }
 
+    .ts-date {
+      font-size: 0.75rem;
+      font-weight: 500;
+      color: var(--dt-muted);
+      font-variant-numeric: tabular-nums;
+      min-height: 1.1em;
+    }
+
+    .ts-date:empty {
+      display: none;
+    }
+
     .ts-value {
       font-size: 0.875rem;
-      font-weight: 600;
+      font-weight: 700;
       font-variant-numeric: tabular-nums;
       color: var(--dt-text);
+    }
+
+    .time-log {
+      display: none;
+      padding-top: 12px;
+      border-top: 1px solid var(--dt-border);
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .time-log.visible {
+      display: flex;
+    }
+
+    .log-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-size: 0.75rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--dt-muted);
+    }
+
+    .log-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .log-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+      font-size: 0.8125rem;
+      font-variant-numeric: tabular-nums;
+      color: var(--dt-text);
+    }
+
+    .log-row.is-gap {
+      color: var(--dt-billable);
+      font-weight: 600;
+    }
+
+    .log-dur {
+      font-weight: 600;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    /* Collapsible Load & Rate Details */
+    .details-panel {
+      background: var(--dt-surface);
+      border: 1px solid var(--dt-border);
+      border-radius: 18px;
+      overflow: hidden;
+    }
+
+    .details-panel summary {
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 16px;
+      font-size: 0.9375rem;
+      font-weight: 650;
+      cursor: pointer;
+      user-select: none;
+      color: var(--dt-text);
+    }
+
+    .details-panel summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .details-summary-meta {
+      font-size: 0.8125rem;
+      font-weight: 500;
+      color: var(--dt-muted);
+      margin-left: auto;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+      max-width: 55%;
+    }
+
+    .details-chevron {
+      font-size: 0.75rem;
+      color: var(--dt-muted);
+      transition: transform 0.15s ease;
+      flex-shrink: 0;
+    }
+
+    .details-panel[open] .details-chevron {
+      transform: rotate(180deg);
+    }
+
+    .details-body {
+      padding: 4px 16px 16px;
+      border-top: 1px solid var(--dt-border);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .field-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .field label {
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--dt-muted);
+    }
+
+    .field input {
+      width: 100%;
+      min-width: 0;
+      min-height: 42px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--dt-border);
+      background: var(--dt-input-bg);
+      color: var(--dt-text);
+      font-family: inherit;
+      font-size: 0.9375rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .field input:focus-visible {
+      outline: 2px solid var(--dt-free);
+      outline-offset: 1px;
+    }
+
+    .input-with-clear {
+      display: flex;
+      gap: 6px;
+      align-items: stretch;
+    }
+
+    .input-with-clear input {
+      flex: 1;
+    }
+
+    .btn-mini {
+      appearance: none;
+      border: 1px solid var(--dt-border);
+      background: var(--dt-surface-muted);
+      color: var(--dt-text);
+      border-radius: 10px;
+      padding: 0 10px;
+      font-family: inherit;
+      font-size: 0.8125rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .btn-mini:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .segmented {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+      padding: 3px;
+      border-radius: 12px;
+      background: var(--dt-surface-muted);
+      border: 1px solid var(--dt-border);
+    }
+
+    .seg-btn {
+      appearance: none;
+      border: none;
+      border-radius: 9px;
+      padding: 8px 10px;
+      min-height: 36px;
+      font-family: inherit;
+      font-size: 0.8125rem;
+      font-weight: 600;
+      background: transparent;
+      color: var(--dt-muted);
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .seg-btn[aria-pressed="true"] {
+      background: var(--dt-surface);
+      color: var(--dt-text);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+    }
+
+    .field-hint {
+      font-size: 0.75rem;
+      color: var(--dt-muted);
+      margin: 0;
+      line-height: 1.35;
+    }
+
+    .field-hint.is-error {
+      color: var(--dt-warn-text);
+      font-weight: 600;
     }
 
     .controls {
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 10px;
       margin-top: auto;
     }
 
@@ -327,8 +636,8 @@
       appearance: none;
       border: none;
       border-radius: 20px;
-      min-height: 82px;
-      padding: 18px 16px;
+      min-height: 80px;
+      padding: 16px;
       font-family: inherit;
       font-size: 1.5rem;
       font-weight: 800;
@@ -374,7 +683,8 @@
     }
 
     .btn-big:focus-visible,
-    .btn-secondary:focus-visible {
+    .btn-secondary:focus-visible,
+    .details-panel summary:focus-visible {
       outline: 3px solid var(--dt-text);
       outline-offset: 2px;
     }
@@ -391,7 +701,7 @@
       color: var(--dt-text);
       border: 1px solid var(--dt-border);
       border-radius: 14px;
-      min-height: 48px;
+      min-height: 46px;
       padding: 10px 14px;
       font-family: inherit;
       font-size: 0.9375rem;
@@ -424,64 +734,81 @@
       min-height: 1.2em;
     }
 
+    .footer-note.is-warning {
+      color: var(--dt-warn-text);
+      font-weight: 600;
+    }
+
+    .footer-note.is-ok {
+      color: var(--dt-ok-text);
+    }
+
     @media (max-width: 360px) {
       .title {
         font-size: 1rem;
-        white-space: nowrap;
       }
 
-      .rate-note {
+      .rate-btn {
         font-size: 0.8125rem;
       }
 
       .btn-big {
         font-size: 1.3125rem;
-        padding: 14px 12px;
+        padding: 12px;
+      }
+
+      .field-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .details-panel summary span:first-child {
+        white-space: nowrap;
+      }
+
+      .details-summary-meta {
+        display: none;
       }
     }
 
-    @media (max-height: 680px) {
+    @media (max-height: 700px) {
       body {
         padding-top: max(10px, env(safe-area-inset-top));
         padding-bottom: max(10px, env(safe-area-inset-bottom));
       }
 
       .app {
-        gap: 10px;
-      }
-
-      .header {
-        padding-top: 0;
+        gap: 8px;
       }
 
       .readout-card {
-        padding: 14px 16px 12px;
-        gap: 10px;
+        padding: 13px 14px 12px;
+        gap: 9px;
         border-radius: 20px;
       }
 
       .timer-display {
-        font-size: clamp(2.5rem, 12.5vw, 3.15rem);
+        font-size: clamp(2.45rem, 12vw, 3.1rem);
       }
 
       .pay-display {
-        font-size: clamp(2.3rem, 11.5vw, 2.9rem);
-      }
-
-      .pay-block {
-        padding: 0;
+        font-size: clamp(2.25rem, 11vw, 2.85rem);
       }
 
       .timestamps {
         padding-top: 8px;
       }
 
+      .details-panel summary {
+        padding: 9px 14px;
+        font-size: 0.875rem;
+      }
+
       .controls {
-        gap: 8px;
+        gap: 7px;
       }
 
       .btn-big {
-        min-height: 62px;
+        min-height: 58px;
         border-radius: 16px;
       }
 
@@ -498,58 +825,132 @@
 </head>
 <body data-phase="idle" data-running="false">
   <main class="app">
-    <header class="header">
-      <h1 class="title">Detention Timer</h1>
-      <span class="rate-note">2 hrs free · $50/hr after</span>
-    </header>
+    <div class="top-stack">
+      <header class="header">
+        <h1 class="title">Detention Timer</h1>
+        <button type="button" class="rate-btn" id="rateToggleBtn">2 hrs free · $50/hr after</button>
+      </header>
 
-    <section class="readout-card" aria-label="Detention time and pay owed">
-      <div class="status-row">
-        <span class="status-label" id="statusLabel">
-          <span class="status-dot" aria-hidden="true"></span>
-          <span id="statusText">Ready</span>
-        </span>
-        <span class="phase-detail" id="phaseDetail">2:00:00 free</span>
-      </div>
+      <div class="load-strip" id="loadStrip" aria-live="polite"></div>
+      <div class="storage-banner" id="storageBanner" role="alert"></div>
 
-      <div class="metric-block">
-        <span class="metric-caption">Elapsed Time</span>
-        <output class="timer-display" id="timerDisplay" aria-live="off">0:00:00</output>
-      </div>
-
-      <div class="divider" role="presentation"></div>
-
-      <div class="pay-block">
-        <span class="metric-caption">Pay Owed</span>
-        <output class="pay-display" id="payDisplay" aria-live="polite">$0.00</output>
-        <span class="pay-sub" id="paySub">Billing starts after 2 hours</span>
-      </div>
-
-      <div class="progress-wrap" aria-hidden="true">
-        <div class="progress-track">
-          <div class="progress-fill" id="progressFill"></div>
+      <section class="readout-card" aria-label="Detention time and pay owed">
+        <div class="status-row">
+          <span class="status-label" id="statusLabel">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="statusText">Ready</span>
+          </span>
+          <span class="phase-detail" id="phaseDetail">2:00:00 free</span>
         </div>
-        <div class="progress-labels">
-          <span>0:00</span>
-          <span>2:00 free</span>
-        </div>
-      </div>
 
-      <div class="timestamps" aria-label="Session timestamps">
-        <div class="ts-item">
-          <span class="ts-label">Started</span>
-          <span class="ts-value" id="startedAt">—</span>
+        <div class="metric-block">
+          <span class="metric-caption" id="timerCaption">Elapsed Time</span>
+          <output class="timer-display" id="timerDisplay" aria-live="off">0:00:00</output>
         </div>
-        <div class="ts-item">
-          <span class="ts-label">Billable at</span>
-          <span class="ts-value" id="billableAt">—</span>
+
+        <div class="divider" role="presentation"></div>
+
+        <div class="pay-block">
+          <span class="metric-caption">Pay Owed</span>
+          <output class="pay-display" id="payDisplay" aria-live="polite">$0.00</output>
+          <span class="pay-sub" id="paySub">Billing starts after 2 hours</span>
         </div>
-        <div class="ts-item">
-          <span class="ts-label">Stopped</span>
-          <span class="ts-value" id="stoppedAt">—</span>
+
+        <div class="progress-wrap" aria-hidden="true">
+          <div class="progress-track">
+            <div class="progress-fill" id="progressFill"></div>
+          </div>
+          <div class="progress-labels">
+            <span id="progressStartLabel">0:00</span>
+            <span id="progressEndLabel">2:00 free</span>
+          </div>
         </div>
-      </div>
-    </section>
+
+        <div class="timestamps" aria-label="Session timestamps">
+          <div class="ts-item">
+            <span class="ts-label">In</span>
+            <span class="ts-date" id="inDate"></span>
+            <span class="ts-value" id="inTime">—</span>
+          </div>
+          <div class="ts-item">
+            <span class="ts-label">Billable at</span>
+            <span class="ts-date" id="billableDate"></span>
+            <span class="ts-value" id="billableTime">—</span>
+          </div>
+          <div class="ts-item">
+            <span class="ts-label">Out</span>
+            <span class="ts-date" id="outDate"></span>
+            <span class="ts-value" id="outTime">—</span>
+          </div>
+        </div>
+
+        <div class="time-log" id="timeLogWrap" aria-label="Session segments and pauses">
+          <div class="log-header">
+            <span>Time log</span>
+            <span id="logSummary"></span>
+          </div>
+          <ul class="log-list" id="logList"></ul>
+        </div>
+      </section>
+
+      <details class="details-panel" id="detailsPanel">
+        <summary>
+          <span>Load &amp; Rate Details</span>
+          <span class="details-summary-meta" id="detailsMeta">Edit load, appt, rate</span>
+          <span class="details-chevron" aria-hidden="true">▼</span>
+        </summary>
+        <div class="details-body">
+          <div class="field-grid">
+            <div class="field">
+              <label for="loadInput">Load #</label>
+              <input id="loadInput" type="text" placeholder="e.g. 48291" autocomplete="off" />
+            </div>
+            <div class="field">
+              <label for="facilityInput">Facility</label>
+              <input id="facilityInput" type="text" placeholder="e.g. Kroger DC" autocomplete="off" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="apptInput">Appointment time</label>
+            <div class="input-with-clear">
+              <input id="apptInput" type="datetime-local" />
+              <button type="button" class="btn-mini" id="clearApptBtn">Clear</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>Free time starts at</label>
+            <div class="segmented" role="group" aria-label="Free time starts at">
+              <button type="button" class="seg-btn" id="basisArrivalBtn" aria-pressed="true">Arrival (In)</button>
+              <button type="button" class="seg-btn" id="basisApptBtn" aria-pressed="false">Appointment</button>
+            </div>
+            <p class="field-hint" id="basisHint">Counts free time from when you tap Start.</p>
+          </div>
+
+          <div class="field-grid">
+            <div class="field">
+              <label for="freeHoursInput">Free hours</label>
+              <input id="freeHoursInput" type="number" min="0" max="72" step="0.25" inputmode="decimal" />
+            </div>
+            <div class="field">
+              <label for="rateInput">Rate ($/hr)</label>
+              <input id="rateInput" type="number" min="0" max="5000" step="1" inputmode="decimal" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="manualInInput">Edit In time</label>
+            <input id="manualInInput" type="datetime-local" disabled />
+          </div>
+          <div class="field">
+            <label for="manualOutInput">Edit Out time</label>
+            <input id="manualOutInput" type="datetime-local" disabled />
+          </div>
+          <p class="field-hint" id="editTimeHint">Start the timer to adjust In or Out times.</p>
+        </div>
+      </details>
+    </div>
 
     <section class="controls" aria-label="Timer controls">
       <div class="primary-buttons">
@@ -562,7 +963,7 @@
         <button type="button" class="btn-secondary" id="resetBtn" disabled>Reset</button>
       </div>
 
-      <p class="footer-note" id="feedback" role="status" aria-live="polite">Saved automatically on this phone.</p>
+      <p class="footer-note" id="feedback" role="status" aria-live="polite">Checking device storage…</p>
     </section>
   </main>
 
@@ -570,41 +971,263 @@
     (function () {
       "use strict";
 
-      const FREE_SECONDS = 2 * 60 * 60; // 2 hours = 7,200 seconds
-      const FREE_MS = FREE_SECONDS * 1000;
-      const HOURLY_RATE = 50; // $50 per hour after free time
-      const STORAGE_KEY = "detention_timer_state_v1";
+      const STORAGE_KEY_V2 = "detention_timer_state_v2";
+      const STORAGE_KEY_V1 = "detention_timer_state_v1";
+      const STORAGE_TEST_KEY = "__detention_storage_test__";
       const RESET_CONFIRM_MS = 3500;
+      const HOUR_MS = 3600 * 1000;
 
       const defaultState = () => ({
-        running: false,
-        accumulatedMs: 0,
-        startedAt: null,       // timestamp (ms) when current running segment began
-        firstStartedAt: null,  // timestamp (ms) of very first Start in this session
-        stoppedAt: null        // timestamp (ms) when last Stop was tapped
+        version: 2,
+        segments: [], // [{ start: ms, end: ms | null }, ...]
+        loadNumber: "",
+        facility: "",
+        appointmentAt: null, // ms timestamp or null
+        freeTimeBasis: "arrival", // "arrival" | "appointment"
+        freeHours: 2,
+        hourlyRate: 50
       });
 
-      function calculateDetention(elapsedMs) {
-        const safeMs = Math.max(0, Number.isFinite(elapsedMs) ? elapsedMs : 0);
-        const totalSeconds = Math.floor(safeMs / 1000);
-        const freeRemainingSeconds = Math.max(0, FREE_SECONDS - totalSeconds);
-        const billableSeconds = Math.max(0, totalSeconds - FREE_SECONDS);
-        const owedDollars = (billableSeconds / 3600) * HOURLY_RATE;
-        const freeProgressPct = Math.min(100, (safeMs / FREE_MS) * 100);
-        const phase =
-          totalSeconds === 0
-            ? "idle"
-            : totalSeconds < FREE_SECONDS
-              ? "free"
-              : "billable";
+      function isFiniteNum(v) {
+        return typeof v === "number" && Number.isFinite(v);
+      }
+
+      function sanitizeSegments(rawSegments) {
+        if (!Array.isArray(rawSegments)) return [];
+        const cleaned = [];
+        for (const item of rawSegments) {
+          if (!item || !isFiniteNum(item.start)) continue;
+          const start = Math.floor(item.start);
+          const end = item.end === null || item.end === undefined
+            ? null
+            : isFiniteNum(item.end)
+              ? Math.max(start, Math.floor(item.end))
+              : null;
+          cleaned.push({ start, end });
+        }
+        cleaned.sort((a, b) => a.start - b.start);
+        // Only the final segment can remain open/running.
+        for (let i = 0; i < cleaned.length - 1; i++) {
+          if (cleaned[i].end === null) {
+            cleaned[i].end = cleaned[i + 1].start;
+          } else if (cleaned[i].end > cleaned[i + 1].start) {
+            cleaned[i].end = cleaned[i + 1].start;
+          }
+        }
+        return cleaned;
+      }
+
+      function sanitizeState(raw) {
+        if (!raw || typeof raw !== "object") return defaultState();
+        const freeHours =
+          isFiniteNum(raw.freeHours) && raw.freeHours >= 0
+            ? Math.min(72, raw.freeHours)
+            : 2;
+        const hourlyRate =
+          isFiniteNum(raw.hourlyRate) && raw.hourlyRate >= 0
+            ? Math.min(5000, raw.hourlyRate)
+            : 50;
+        const appointmentAt = isFiniteNum(raw.appointmentAt) ? Math.floor(raw.appointmentAt) : null;
+        const freeTimeBasis = raw.freeTimeBasis === "appointment" ? "appointment" : "arrival";
+        const loadNumber = typeof raw.loadNumber === "string" ? raw.loadNumber.slice(0, 80) : "";
+        const facility = typeof raw.facility === "string" ? raw.facility.slice(0, 120) : "";
+        const segments = sanitizeSegments(raw.segments);
 
         return {
+          version: 2,
+          segments,
+          loadNumber,
+          facility,
+          appointmentAt,
+          freeTimeBasis,
+          freeHours,
+          hourlyRate
+        };
+      }
+
+      function migrateV1State(raw) {
+        if (!raw || typeof raw !== "object") return null;
+        const accumulatedMs = isFiniteNum(raw.accumulatedMs) && raw.accumulatedMs >= 0 ? raw.accumulatedMs : 0;
+        const startedAt = isFiniteNum(raw.startedAt) ? raw.startedAt : null;
+        const firstStartedAt = isFiniteNum(raw.firstStartedAt) ? raw.firstStartedAt : null;
+        const stoppedAt = isFiniteNum(raw.stoppedAt) ? raw.stoppedAt : null;
+        const running = Boolean(raw.running) && startedAt !== null;
+
+        const segments = [];
+        if (running && startedAt !== null) {
+          if (accumulatedMs > 0) {
+            const seg1Start = firstStartedAt !== null ? firstStartedAt : startedAt - accumulatedMs;
+            const seg1End = Math.min(startedAt, seg1Start + accumulatedMs);
+            segments.push({ start: seg1Start, end: seg1End });
+          }
+          segments.push({ start: startedAt, end: null });
+        } else if (accumulatedMs > 0) {
+          const end = stoppedAt !== null ? stoppedAt : (firstStartedAt !== null ? firstStartedAt + accumulatedMs : Date.now());
+          const start = end - accumulatedMs;
+          segments.push({ start, end });
+        }
+
+        return sanitizeState({ ...defaultState(), segments });
+      }
+
+      function getSessionBounds(currentState) {
+        const segs = currentState.segments;
+        if (!segs.length) {
+          return {
+            running: false,
+            firstStartedAt: null,
+            lastStoppedAt: null,
+            hasSession: false
+          };
+        }
+        const last = segs[segs.length - 1];
+        const running = last.end === null;
+        return {
+          running,
+          firstStartedAt: segs[0].start,
+          lastStoppedAt: running ? null : last.end,
+          hasSession: true
+        };
+      }
+
+      function calculateDetention(currentState, nowMs) {
+        const freeMs = Math.max(0, currentState.freeHours) * HOUR_MS;
+        const hourlyRate = Math.max(0, currentState.hourlyRate);
+        const segs = currentState.segments || [];
+        const useAppt = currentState.freeTimeBasis === "appointment" && isFiniteNum(currentState.appointmentAt);
+        const apptMs = useAppt ? currentState.appointmentAt : null;
+
+        let totalElapsedMs = 0;
+        let totalPauseMs = 0;
+        let preApptMs = 0;
+        let freeUsedMs = 0;
+        let freeRemainingMs = freeMs;
+        let billableMs = 0;
+        let billableAt = null;
+        let billableProjected = false;
+
+        const segmentLog = [];
+        const pauses = [];
+
+        const bounds = getSessionBounds(currentState);
+        const arrivedEarly = useAppt && bounds.firstStartedAt !== null && bounds.firstStartedAt < apptMs;
+        const arrivedLate = useAppt && bounds.firstStartedAt !== null && bounds.firstStartedAt > apptMs;
+
+        for (let i = 0; i < segs.length; i++) {
+          const seg = segs[i];
+          const segEnd = seg.end === null ? Math.max(seg.start, nowMs) : Math.max(seg.start, seg.end);
+          const durationMs = Math.max(0, segEnd - seg.start);
+          totalElapsedMs += durationMs;
+
+          if (i > 0 && segs[i - 1].end !== null) {
+            const gapStart = segs[i - 1].end;
+            const gapEnd = seg.start;
+            const gapMs = Math.max(0, gapEnd - gapStart);
+            if (gapMs >= 1000) {
+              pauses.push({ start: gapStart, end: gapEnd, durationMs: gapMs });
+            }
+            totalPauseMs += gapMs;
+          }
+
+          let clockStart = seg.start;
+          if (useAppt) {
+            const segPre = Math.max(0, Math.min(segEnd, apptMs) - seg.start);
+            preApptMs += segPre;
+            clockStart = Math.max(seg.start, apptMs);
+          }
+
+          const clockMs = Math.max(0, segEnd - clockStart);
+          let segBillableMs = 0;
+
+          if (freeMs === 0) {
+            if (billableAt === null && clockMs >= 0 && (!useAppt || segEnd >= apptMs)) {
+              billableAt = clockStart;
+            }
+            segBillableMs = clockMs;
+            billableMs += clockMs;
+          } else if (clockMs <= freeRemainingMs) {
+            freeUsedMs += clockMs;
+            freeRemainingMs -= clockMs;
+            if (freeRemainingMs === 0 && billableAt === null && clockMs > 0) {
+              billableAt = segEnd;
+            }
+          } else {
+            if (billableAt === null) {
+              billableAt = clockStart + freeRemainingMs;
+            }
+            freeUsedMs += freeRemainingMs;
+            segBillableMs = clockMs - freeRemainingMs;
+            billableMs += segBillableMs;
+            freeRemainingMs = 0;
+          }
+
+          segmentLog.push({
+            index: i + 1,
+            start: seg.start,
+            end: seg.end,
+            effectiveEnd: segEnd,
+            durationMs,
+            billableMs: segBillableMs
+          });
+        }
+
+        // If still running and free time hasn't been exhausted yet, project the exact billable moment.
+        if (bounds.running && billableAt === null) {
+          const anchor = useAppt ? Math.max(nowMs, apptMs) : nowMs;
+          billableAt = anchor + freeRemainingMs;
+          billableProjected = true;
+        }
+
+        const totalSeconds = Math.floor(totalElapsedMs / 1000);
+        const totalPauseSeconds = Math.floor(totalPauseMs / 1000);
+        const preApptSeconds = Math.floor(preApptMs / 1000);
+        const freeRemainingSeconds = Math.ceil(freeRemainingMs / 1000);
+        const billableSeconds = Math.floor(billableMs / 1000);
+        const owedDollars = (billableSeconds / 3600) * hourlyRate;
+        const freeProgressPct = freeMs === 0
+          ? (bounds.hasSession ? 100 : 0)
+          : Math.min(100, (freeUsedMs / freeMs) * 100);
+
+        let phase = "idle";
+        if (bounds.hasSession) {
+          if (useAppt && nowMs < apptMs && freeUsedMs === 0 && billableMs === 0 && bounds.running) {
+            phase = "waiting";
+          } else if (useAppt && freeUsedMs === 0 && billableMs === 0 && preApptMs > 0 && freeMs > 0) {
+            phase = "waiting";
+          } else if (freeRemainingMs > 0) {
+            phase = "free";
+          } else {
+            phase = "billable";
+          }
+        }
+
+        const waitToApptSeconds = useAppt ? Math.max(0, Math.ceil((apptMs - nowMs) / 1000)) : 0;
+
+        return {
+          totalElapsedMs,
           totalSeconds,
+          totalPauseMs,
+          totalPauseSeconds,
+          preApptSeconds,
+          freeMs,
+          freeUsedMs,
+          freeRemainingMs,
           freeRemainingSeconds,
+          billableMs,
           billableSeconds,
+          billableAt,
+          billableProjected,
           owedDollars,
           freeProgressPct,
-          phase
+          phase,
+          useAppt,
+          arrivedEarly,
+          arrivedLate,
+          waitToApptSeconds,
+          hourlyRate,
+          segmentLog,
+          pauses,
+          ...bounds
         };
       }
 
@@ -616,18 +1239,34 @@
         return `${hrs}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
       }
 
-      function formatShortDuration(totalSeconds) {
+      function formatCompactDuration(totalSeconds) {
         const s = Math.max(0, Math.floor(totalSeconds));
         const hrs = Math.floor(s / 3600);
         const mins = Math.floor((s % 3600) / 60);
         const secs = s % 60;
-        if (hrs > 0) {
-          return `${hrs}h ${mins}m`;
-        }
-        if (mins > 0) {
-          return `${mins}m ${secs}s`;
-        }
+        if (hrs > 0) return `${hrs}h ${String(mins).padStart(2, "0")}m`;
+        if (mins > 0) return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
         return `${secs}s`;
+      }
+
+      function formatFreeLabel(freeHours) {
+        const hrs = Math.max(0, freeHours);
+        const totalMins = Math.round(hrs * 60);
+        const h = Math.floor(totalMins / 60);
+        const m = totalMins % 60;
+        return `${h}:${String(m).padStart(2, "0")} free`;
+      }
+
+      function formatFreeShort(freeHours) {
+        const rounded = Math.round(freeHours * 100) / 100;
+        if (rounded === 1) return "1 hr free";
+        return `${rounded} hrs free`;
+      }
+
+      function formatRateShort(rate) {
+        const rounded = Math.round(rate * 100) / 100;
+        if (Number.isInteger(rounded)) return `$${rounded}/hr`;
+        return `$${rounded.toFixed(2)}/hr`;
       }
 
       function formatMoney(amount) {
@@ -639,92 +1278,209 @@
         }).format(amount);
       }
 
-      function formatClock(ts) {
-        if (!ts || !Number.isFinite(ts)) return "—";
+      function formatTimeOnly(ts) {
+        if (!isFiniteNum(ts)) return "—";
         return new Date(ts).toLocaleTimeString([], {
           hour: "numeric",
           minute: "2-digit"
         });
       }
 
-      function sanitizeState(raw) {
-        if (!raw || typeof raw !== "object") return defaultState();
-        const accumulatedMs =
-          typeof raw.accumulatedMs === "number" && Number.isFinite(raw.accumulatedMs) && raw.accumulatedMs >= 0
-            ? raw.accumulatedMs
-            : 0;
-        const startedAt =
-          typeof raw.startedAt === "number" && Number.isFinite(raw.startedAt)
-            ? raw.startedAt
-            : null;
-        const firstStartedAt =
-          typeof raw.firstStartedAt === "number" && Number.isFinite(raw.firstStartedAt)
-            ? raw.firstStartedAt
-            : null;
-        const stoppedAt =
-          typeof raw.stoppedAt === "number" && Number.isFinite(raw.stoppedAt)
-            ? raw.stoppedAt
-            : null;
-        const running = Boolean(raw.running) && startedAt !== null;
+      function formatDatePart(ts, forceYear = false) {
+        if (!isFiniteNum(ts)) return "";
+        const d = new Date(ts);
+        const includeYear = forceYear || d.getFullYear() !== new Date().getFullYear();
+        return d.toLocaleDateString([], {
+          month: "short",
+          day: "numeric",
+          ...(includeYear ? { year: "numeric" } : {})
+        });
+      }
 
-        return { running, accumulatedMs, startedAt, firstStartedAt, stoppedAt };
+      function formatDateTimeFull(ts) {
+        if (!isFiniteNum(ts)) return "—";
+        return `${formatDatePart(ts, true)}, ${formatTimeOnly(ts)}`;
+      }
+
+      function formatDateTimeCompact(ts) {
+        if (!isFiniteNum(ts)) return "—";
+        return `${formatDatePart(ts, false)}, ${formatTimeOnly(ts)}`;
+      }
+
+      function toDatetimeLocalValue(ts) {
+        if (!isFiniteNum(ts)) return "";
+        const d = new Date(ts);
+        const pad = (n) => String(n).padStart(2, "0");
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      }
+
+      function parseDatetimeLocalValue(val) {
+        if (!val || typeof val !== "string") return null;
+        const parsed = new Date(val).getTime();
+        return Number.isFinite(parsed) ? parsed : null;
+      }
+
+      function buildSummaryText(currentState, calc) {
+        const lines = [];
+        const loadBits = [];
+        if (currentState.loadNumber.trim()) loadBits.push(`Load #${currentState.loadNumber.trim()}`);
+        if (currentState.facility.trim()) loadBits.push(currentState.facility.trim());
+        if (loadBits.length) lines.push(loadBits.join(" — "));
+
+        if (isFiniteNum(currentState.appointmentAt)) {
+          const basisText = currentState.freeTimeBasis === "appointment" ? "free time from appt" : "free time from arrival";
+          lines.push(`Appt: ${formatDateTimeFull(currentState.appointmentAt)} (${basisText})`);
+        }
+
+        const timeBits = [
+          `On-clock: ${formatDuration(calc.totalSeconds)}`,
+          `Billable: ${formatDuration(calc.billableSeconds)}`
+        ];
+        if (calc.totalPauseSeconds > 0) {
+          timeBits.push(`Pauses: ${formatCompactDuration(calc.totalPauseSeconds)}`);
+        }
+        lines.push(`${timeBits.join(" | ")}`);
+        lines.push(`Pay owed: ${formatMoney(calc.owedDollars)} (${formatFreeShort(currentState.freeHours)}, ${formatRateShort(calc.hourlyRate)} after)`);
+
+        if (calc.hasSession) {
+          const outText = calc.running ? "Still running" : formatDateTimeFull(calc.lastStoppedAt);
+          const billAtText = calc.billableAt !== null
+            ? `${calc.billableProjected ? "Est. " : ""}${formatDateTimeFull(calc.billableAt)}`
+            : "Not reached";
+          lines.push(`In: ${formatDateTimeFull(calc.firstStartedAt)} | Billable at: ${billAtText} | Out: ${outText}`);
+        }
+
+        if (calc.segmentLog.length > 1 || calc.pauses.length > 0) {
+          lines.push("Log:");
+          for (let i = 0; i < calc.segmentLog.length; i++) {
+            const seg = calc.segmentLog[i];
+            const endLabel = seg.end === null ? "running" : formatDateTimeFull(seg.end);
+            lines.push(`- ${i + 1}) ${formatDateTimeFull(seg.start)} to ${endLabel} (${formatCompactDuration(seg.durationMs / 1000)})`);
+            if (i < calc.pauses.length) {
+              const p = calc.pauses[i];
+              lines.push(`  [Pause] ${formatDateTimeFull(p.start)} to ${formatDateTimeFull(p.end)} (${formatCompactDuration(p.durationMs / 1000)})`);
+            }
+          }
+        }
+
+        return lines.join("\n");
+      }
+
+      // Honest storage layer: never claims a save succeeded unless read-back matches.
+      let storageState = { ok: false, reason: "" };
+
+      function probeStorage() {
+        try {
+          if (!window.localStorage) {
+            storageState = { ok: false, reason: "Storage unavailable" };
+            return false;
+          }
+          window.localStorage.setItem(STORAGE_TEST_KEY, "1");
+          const check = window.localStorage.getItem(STORAGE_TEST_KEY);
+          window.localStorage.removeItem(STORAGE_TEST_KEY);
+          if (check !== "1") {
+            storageState = { ok: false, reason: "Storage write did not persist" };
+            return false;
+          }
+          storageState = { ok: true, reason: "" };
+          return true;
+        } catch (_err) {
+          storageState = { ok: false, reason: "Storage is blocked on this phone" };
+          return false;
+        }
       }
 
       function loadState() {
+        if (!probeStorage()) {
+          return defaultState();
+        }
         try {
-          const saved = window.localStorage.getItem(STORAGE_KEY);
-          if (!saved) return defaultState();
-          return sanitizeState(JSON.parse(saved));
+          const savedV2 = window.localStorage.getItem(STORAGE_KEY_V2);
+          if (savedV2) {
+            return sanitizeState(JSON.parse(savedV2));
+          }
+          const savedV1 = window.localStorage.getItem(STORAGE_KEY_V1);
+          if (savedV1) {
+            const migrated = migrateV1State(JSON.parse(savedV1));
+            if (migrated) {
+              saveState(migrated);
+              window.localStorage.removeItem(STORAGE_KEY_V1);
+              return migrated;
+            }
+          }
+          return defaultState();
         } catch (_err) {
+          storageState = { ok: false, reason: "Could not read saved data" };
           return defaultState();
         }
       }
 
       function saveState(nextState) {
         try {
-          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
+          const serialized = JSON.stringify(nextState);
+          window.localStorage.setItem(STORAGE_KEY_V2, serialized);
+          const verify = window.localStorage.getItem(STORAGE_KEY_V2);
+          if (verify !== serialized) {
+            storageState = { ok: false, reason: "Device did not save your changes" };
+            return false;
+          }
+          storageState = { ok: true, reason: "" };
+          return true;
         } catch (_err) {
-          // Storage unavailable (e.g., private mode restriction); timer still works in memory.
+          storageState = { ok: false, reason: "Not saved — storage is blocked or full" };
+          return false;
         }
       }
 
-      function clearSavedState() {
-        try {
-          window.localStorage.removeItem(STORAGE_KEY);
-        } catch (_err) {
-          // Ignore storage removal errors.
-        }
-      }
-
-      function getElapsedMs(currentState, nowMs) {
-        if (!currentState.running || currentState.startedAt === null) {
-          return currentState.accumulatedMs;
-        }
-        return currentState.accumulatedMs + Math.max(0, nowMs - currentState.startedAt);
-      }
-
-      // Expose pure helpers on window for lightweight verification testing without affecting UI.
+      // Expose pure helpers for automated verification without affecting UI.
       window.__DETENTION_CALC__ = {
-        FREE_SECONDS,
-        HOURLY_RATE,
-        STORAGE_KEY,
+        STORAGE_KEY_V2,
+        STORAGE_KEY_V1,
         calculateDetention,
         formatDuration,
         formatMoney,
-        getElapsedMs,
-        sanitizeState
+        formatDateTimeFull,
+        buildSummaryText,
+        sanitizeState,
+        migrateV1State
       };
 
       const el = {
+        rateToggleBtn: document.getElementById("rateToggleBtn"),
+        loadStrip: document.getElementById("loadStrip"),
+        storageBanner: document.getElementById("storageBanner"),
         statusText: document.getElementById("statusText"),
         phaseDetail: document.getElementById("phaseDetail"),
+        timerCaption: document.getElementById("timerCaption"),
         timerDisplay: document.getElementById("timerDisplay"),
         payDisplay: document.getElementById("payDisplay"),
         paySub: document.getElementById("paySub"),
         progressFill: document.getElementById("progressFill"),
-        startedAt: document.getElementById("startedAt"),
-        billableAt: document.getElementById("billableAt"),
-        stoppedAt: document.getElementById("stoppedAt"),
+        progressStartLabel: document.getElementById("progressStartLabel"),
+        progressEndLabel: document.getElementById("progressEndLabel"),
+        inDate: document.getElementById("inDate"),
+        inTime: document.getElementById("inTime"),
+        billableDate: document.getElementById("billableDate"),
+        billableTime: document.getElementById("billableTime"),
+        outDate: document.getElementById("outDate"),
+        outTime: document.getElementById("outTime"),
+        timeLogWrap: document.getElementById("timeLogWrap"),
+        logSummary: document.getElementById("logSummary"),
+        logList: document.getElementById("logList"),
+        detailsPanel: document.getElementById("detailsPanel"),
+        detailsMeta: document.getElementById("detailsMeta"),
+        loadInput: document.getElementById("loadInput"),
+        facilityInput: document.getElementById("facilityInput"),
+        apptInput: document.getElementById("apptInput"),
+        clearApptBtn: document.getElementById("clearApptBtn"),
+        basisArrivalBtn: document.getElementById("basisArrivalBtn"),
+        basisApptBtn: document.getElementById("basisApptBtn"),
+        basisHint: document.getElementById("basisHint"),
+        freeHoursInput: document.getElementById("freeHoursInput"),
+        rateInput: document.getElementById("rateInput"),
+        manualInInput: document.getElementById("manualInInput"),
+        manualOutInput: document.getElementById("manualOutInput"),
+        editTimeHint: document.getElementById("editTimeHint"),
         startBtn: document.getElementById("startBtn"),
         stopBtn: document.getElementById("stopBtn"),
         copyBtn: document.getElementById("copyBtn"),
@@ -737,17 +1493,110 @@
       let resetConfirmTimer = null;
       let feedbackTimer = null;
       let isConfirmingReset = false;
+      let transientMessage = null;
+      let offlineReady = false;
+
+      function getStatusLine() {
+        if (!storageState.ok) {
+          return {
+            text: "⚠ Not saved on this device. Copy summary before closing.",
+            cls: "is-warning"
+          };
+        }
+        const parts = ["Saved on this device"];
+        if (navigator.onLine === false) {
+          parts.push("Offline");
+        } else if (offlineReady) {
+          parts.push("Offline ready");
+        }
+        return { text: parts.join(" · "), cls: "" };
+      }
+
+      function updateStorageBanner() {
+        if (!storageState.ok) {
+          el.storageBanner.textContent = `⚠ ${storageState.reason}. Changes stay in memory only—copy your summary before closing.`;
+          el.storageBanner.classList.add("visible");
+        } else {
+          el.storageBanner.textContent = "";
+          el.storageBanner.classList.remove("visible");
+        }
+      }
 
       function showFeedback(message, persistMs = 2800) {
-        el.feedback.textContent = message;
+        transientMessage = message;
         if (feedbackTimer) {
           clearTimeout(feedbackTimer);
           feedbackTimer = null;
         }
+        renderFeedback();
         if (persistMs > 0) {
           feedbackTimer = setTimeout(() => {
-            el.feedback.textContent = "Saved automatically on this phone.";
+            transientMessage = null;
+            renderFeedback();
           }, persistMs);
+        }
+      }
+
+      function renderFeedback() {
+        updateStorageBanner();
+        if (!storageState.ok && !transientMessage) {
+          const status = getStatusLine();
+          el.feedback.textContent = status.text;
+          el.feedback.className = `footer-note ${status.cls}`;
+          return;
+        }
+        if (transientMessage) {
+          el.feedback.textContent = transientMessage;
+          el.feedback.className = "footer-note";
+          return;
+        }
+        const status = getStatusLine();
+        el.feedback.textContent = status.text;
+        el.feedback.className = `footer-note ${status.cls}`;
+      }
+
+      function persistAndRender(message) {
+        const saved = saveState(state);
+        render();
+        if (!saved) {
+          showFeedback("⚠ Save failed — storage is blocked or full.", 4500);
+        } else if (message) {
+          showFeedback(message, 2200);
+        } else {
+          renderFeedback();
+        }
+      }
+
+      function syncInputsFromState() {
+        const active = document.activeElement;
+        if (active !== el.loadInput) el.loadInput.value = state.loadNumber;
+        if (active !== el.facilityInput) el.facilityInput.value = state.facility;
+        if (active !== el.apptInput) el.apptInput.value = toDatetimeLocalValue(state.appointmentAt);
+        if (active !== el.freeHoursInput) el.freeHoursInput.value = String(state.freeHours);
+        if (active !== el.rateInput) el.rateInput.value = String(state.hourlyRate);
+
+        el.clearApptBtn.disabled = state.appointmentAt === null;
+        el.basisArrivalBtn.setAttribute("aria-pressed", String(state.freeTimeBasis === "arrival"));
+        el.basisApptBtn.setAttribute("aria-pressed", String(state.freeTimeBasis === "appointment"));
+
+        const bounds = getSessionBounds(state);
+        el.manualInInput.disabled = !bounds.hasSession;
+        el.manualOutInput.disabled = !bounds.hasSession || bounds.running;
+
+        if (active !== el.manualInInput) {
+          el.manualInInput.value = bounds.hasSession ? toDatetimeLocalValue(bounds.firstStartedAt) : "";
+        }
+        if (active !== el.manualOutInput) {
+          el.manualOutInput.value = !bounds.running && bounds.lastStoppedAt !== null
+            ? toDatetimeLocalValue(bounds.lastStoppedAt)
+            : "";
+        }
+        if (!el.editTimeHint.classList.contains("is-error")) {
+          el.editTimeHint.textContent = !bounds.hasSession
+            ? "Start the timer to adjust In or Out times."
+            : bounds.running
+              ? "Adjusts first check-in. Stop timer to edit Out time."
+              : "Adjusts first check-in or final check-out.";
         }
       }
 
@@ -761,61 +1610,172 @@
         el.resetBtn.textContent = "Reset";
       }
 
+      function setTimestampCell(dateEl, timeEl, ts, prefix = "") {
+        if (!isFiniteNum(ts)) {
+          dateEl.textContent = "";
+          timeEl.textContent = "—";
+          return;
+        }
+        dateEl.textContent = formatDatePart(ts, false);
+        timeEl.textContent = `${prefix}${formatTimeOnly(ts)}`;
+      }
+
+      function formatCompactRange(startTs, endTs) {
+        if (endTs === null) {
+          return `${formatDateTimeCompact(startTs)} – running`;
+        }
+        const sDate = formatDatePart(startTs, false);
+        const eDate = formatDatePart(endTs, false);
+        if (sDate === eDate) {
+          return `${sDate}, ${formatTimeOnly(startTs)} – ${formatTimeOnly(endTs)}`;
+        }
+        return `${formatDateTimeCompact(startTs)} – ${formatDateTimeCompact(endTs)}`;
+      }
+
+      function renderTimeLog(calc) {
+        const showLog = calc.segmentLog.length > 1 || calc.pauses.length > 0;
+        el.timeLogWrap.classList.toggle("visible", showLog);
+        if (!showLog) {
+          el.logList.innerHTML = "";
+          el.logSummary.textContent = "";
+          return;
+        }
+
+        const segWord = calc.segmentLog.length === 1 ? "segment" : "segments";
+        el.logSummary.textContent = calc.totalPauseSeconds > 0
+          ? `${calc.segmentLog.length} ${segWord} · ${formatCompactDuration(calc.totalPauseSeconds)} paused`
+          : `${calc.segmentLog.length} ${segWord}`;
+
+        const frag = document.createDocumentFragment();
+        for (let i = 0; i < calc.segmentLog.length; i++) {
+          const seg = calc.segmentLog[i];
+          const li = document.createElement("li");
+          li.className = "log-row";
+          const spanLabel = document.createElement("span");
+          spanLabel.textContent = `${i + 1}. ${formatCompactRange(seg.start, seg.end)}`;
+          const spanDur = document.createElement("span");
+          spanDur.className = "log-dur";
+          spanDur.textContent = formatCompactDuration(seg.durationMs / 1000);
+          li.appendChild(spanLabel);
+          li.appendChild(spanDur);
+          frag.appendChild(li);
+
+          if (i < calc.pauses.length) {
+            const p = calc.pauses[i];
+            const gapLi = document.createElement("li");
+            gapLi.className = "log-row is-gap";
+            const gapLabel = document.createElement("span");
+            gapLabel.textContent = `Pause: ${formatCompactRange(p.start, p.end)}`;
+            const gapDur = document.createElement("span");
+            gapDur.className = "log-dur";
+            gapDur.textContent = formatCompactDuration(p.durationMs / 1000);
+            gapLi.appendChild(gapLabel);
+            gapLi.appendChild(gapDur);
+            frag.appendChild(gapLi);
+          }
+        }
+        el.logList.innerHTML = "";
+        el.logList.appendChild(frag);
+      }
+
       function render() {
         const now = Date.now();
-        const elapsedMs = getElapsedMs(state, now);
-        const calc = calculateDetention(elapsedMs);
-        const hasSession = state.running || elapsedMs > 0 || state.firstStartedAt !== null;
+        const calc = calculateDetention(state, now);
 
-        const visualPhase =
-          calc.phase === "idle" && state.running ? "free" : calc.phase;
+        document.body.dataset.phase = calc.phase;
+        document.body.dataset.running = String(calc.running);
 
-        document.body.dataset.phase = visualPhase;
-        document.body.dataset.running = String(state.running);
+        el.rateToggleBtn.textContent = `${formatFreeShort(state.freeHours)} · ${formatRateShort(calc.hourlyRate)} after`;
+
+        const stripBits = [];
+        if (state.loadNumber.trim()) stripBits.push(`Load #${state.loadNumber.trim()}`);
+        if (state.facility.trim()) stripBits.push(state.facility.trim());
+        if (isFiniteNum(state.appointmentAt)) stripBits.push(`Appt ${formatDateTimeCompact(state.appointmentAt)}`);
+        el.loadStrip.textContent = stripBits.join(" · ");
+        el.loadStrip.classList.toggle("visible", stripBits.length > 0);
+        el.detailsMeta.textContent = stripBits.length > 0 ? stripBits[0] : "Edit load, appt, rate";
 
         el.timerDisplay.textContent = formatDuration(calc.totalSeconds);
+        el.timerCaption.textContent = calc.totalPauseSeconds > 0 ? "On-Clock Time (Excl. Pauses)" : "Elapsed Time";
         el.payDisplay.textContent = formatMoney(calc.owedDollars);
         el.progressFill.style.width = `${calc.freeProgressPct}%`;
+        el.progressStartLabel.textContent = calc.useAppt ? "Appt" : "0:00";
+        el.progressEndLabel.textContent = formatFreeLabel(state.freeHours);
 
-        if (visualPhase === "idle") {
+        if (calc.phase === "idle") {
           el.statusText.textContent = "Ready";
-          el.phaseDetail.textContent = "2:00:00 free";
-          el.paySub.textContent = "Billing starts after 2 hours";
-        } else if (visualPhase === "free") {
-          el.statusText.textContent = state.running ? "Free time" : "Paused · Free time";
+          el.phaseDetail.textContent = state.freeHours === 0
+            ? "Immediate billing"
+            : `${formatDuration(state.freeHours * 3600)} free`;
+          el.paySub.textContent = state.freeHours === 0
+            ? `Bills immediately at ${formatRateShort(calc.hourlyRate)}`
+            : `Billing starts after ${formatFreeShort(state.freeHours).replace(" free", "")}`;
+        } else if (calc.phase === "waiting") {
+          el.statusText.textContent = calc.running ? "Early · Waiting for appt" : "Paused · Before appt";
+          el.phaseDetail.textContent = calc.running
+            ? `${formatDuration(calc.waitToApptSeconds)} to appt`
+            : `${formatCompactDuration(calc.preApptSeconds)} early`;
+          el.paySub.textContent = `Free time starts at appt (${formatTimeOnly(state.appointmentAt)})`;
+        } else if (calc.phase === "free") {
+          el.statusText.textContent = calc.running ? "Free time" : "Paused · Free time";
           el.phaseDetail.textContent = `${formatDuration(calc.freeRemainingSeconds)} free left`;
-          el.paySub.textContent = `Billing starts in ${formatShortDuration(calc.freeRemainingSeconds)}`;
+          el.paySub.textContent = calc.arrivedEarly
+            ? `Billing in ${formatCompactDuration(calc.freeRemainingSeconds)} (from appt)`
+            : `Billing starts in ${formatCompactDuration(calc.freeRemainingSeconds)}`;
         } else {
-          el.statusText.textContent = state.running ? "Billable detention" : "Stopped · Billable";
+          el.statusText.textContent = calc.running ? "Billable detention" : "Stopped · Billable";
           el.phaseDetail.textContent = `${formatDuration(calc.billableSeconds)} billable`;
-          el.paySub.textContent = `${formatDuration(calc.billableSeconds)} × $50/hr prorated`;
+          el.paySub.textContent = `${formatDuration(calc.billableSeconds)} × ${formatRateShort(calc.hourlyRate)} prorated`;
         }
 
-        el.startedAt.textContent = formatClock(state.firstStartedAt);
-
-        if (state.firstStartedAt) {
-          // Wall-clock time when the 2-hour free window ends (or ended), accounting for any pauses.
-          const billableWallClock = state.running
-            ? now + (FREE_MS - elapsedMs)
-            : state.stoppedAt
-              ? state.stoppedAt + (FREE_MS - elapsedMs)
-              : state.firstStartedAt + FREE_MS;
-          el.billableAt.textContent = formatClock(billableWallClock);
+        // Update basis hint clearly
+        if (state.freeTimeBasis === "appointment" && !isFiniteNum(state.appointmentAt)) {
+          el.basisHint.textContent = "Set an appointment time above to count free time from it.";
+        } else if (state.freeTimeBasis === "appointment" && isFiniteNum(state.appointmentAt)) {
+          if (calc.arrivedEarly) {
+            el.basisHint.textContent = `Arrived early — free time starts at ${formatDateTimeCompact(state.appointmentAt)}.`;
+          } else if (calc.arrivedLate) {
+            el.basisHint.textContent = "Arrived after appt — free time starts at arrival.";
+          } else {
+            el.basisHint.textContent = "Free time starts at the appointment (or arrival if late).";
+          }
         } else {
-          el.billableAt.textContent = "—";
+          el.basisHint.textContent = "Counts free time from when you tap Start.";
         }
 
-        el.stoppedAt.textContent = state.running ? "—" : formatClock(state.stoppedAt);
+        // Timestamps with dates
+        setTimestampCell(el.inDate, el.inTime, calc.firstStartedAt);
 
-        el.startBtn.disabled = state.running;
-        el.startBtn.textContent = !state.running && elapsedMs > 0 ? "Resume" : "Start";
-        el.stopBtn.disabled = !state.running;
-        el.copyBtn.disabled = !hasSession;
-        el.resetBtn.disabled = !hasSession;
+        if (!calc.hasSession) {
+          setTimestampCell(el.billableDate, el.billableTime, null);
+        } else if (calc.billableAt !== null) {
+          setTimestampCell(
+            el.billableDate,
+            el.billableTime,
+            calc.billableAt,
+            calc.billableProjected ? "Est. " : ""
+          );
+        } else {
+          el.billableDate.textContent = "";
+          el.billableTime.textContent = "Not reached";
+        }
 
-        if (state.running) {
+        setTimestampCell(el.outDate, el.outTime, calc.running ? null : calc.lastStoppedAt);
+
+        renderTimeLog(calc);
+
+        el.startBtn.disabled = calc.running;
+        el.startBtn.textContent = !calc.running && calc.hasSession ? "Resume" : "Start";
+        el.stopBtn.disabled = !calc.running;
+        el.copyBtn.disabled = !calc.hasSession;
+        el.resetBtn.disabled = !calc.hasSession;
+
+        syncInputsFromState();
+        renderFeedback();
+
+        if (calc.running) {
           document.title = `${formatMoney(calc.owedDollars)} · ${formatDuration(calc.totalSeconds)} — Detention Timer`;
-        } else if (hasSession) {
+        } else if (calc.hasSession) {
           document.title = `${formatMoney(calc.owedDollars)} (Stopped) — Detention Timer`;
         } else {
           document.title = "Detention Timer";
@@ -835,33 +1795,26 @@
       }
 
       function handleStart() {
-        if (state.running) return;
+        const bounds = getSessionBounds(state);
+        if (bounds.running) return;
         cancelResetConfirm();
         const now = Date.now();
-        state.running = true;
-        state.startedAt = now;
-        if (state.firstStartedAt === null) {
-          state.firstStartedAt = now;
-        }
-        state.stoppedAt = null;
-        saveState(state);
+        // Guard against clock skew moving before previous end.
+        const segStart = bounds.lastStoppedAt !== null && now < bounds.lastStoppedAt ? bounds.lastStoppedAt : now;
+        state.segments.push({ start: segStart, end: null });
         startTicker();
-        render();
-        showFeedback("Timer running.", 2000);
+        persistAndRender(bounds.hasSession ? "Timer resumed." : "Timer running.");
       }
 
       function handleStop() {
-        if (!state.running) return;
+        const bounds = getSessionBounds(state);
+        if (!bounds.running) return;
         cancelResetConfirm();
         const now = Date.now();
-        state.accumulatedMs = getElapsedMs(state, now);
-        state.running = false;
-        state.startedAt = null;
-        state.stoppedAt = now;
-        saveState(state);
+        const last = state.segments[state.segments.length - 1];
+        last.end = Math.max(last.start, now);
         stopTicker();
-        render();
-        showFeedback("Timer stopped. Pay owed is locked in.", 3000);
+        persistAndRender("Timer stopped.");
       }
 
       function handleReset() {
@@ -879,29 +1832,21 @@
 
         cancelResetConfirm();
         stopTicker();
-        state = defaultState();
-        clearSavedState();
-        render();
-        showFeedback("Timer reset.", 2000);
+        // Keep carrier's preferred freeHours, hourlyRate, and freeTimeBasis sticky.
+        state = {
+          ...defaultState(),
+          freeHours: state.freeHours,
+          hourlyRate: state.hourlyRate,
+          freeTimeBasis: state.freeTimeBasis
+        };
+        el.editTimeHint.textContent = "Start the timer to adjust In or Out times.";
+        el.editTimeHint.classList.remove("is-error");
+        persistAndRender("Session reset. Rate settings kept.");
       }
 
       async function handleCopy() {
-        const now = Date.now();
-        const elapsedMs = getElapsedMs(state, now);
-        const calc = calculateDetention(elapsedMs);
-        const parts = [
-          `Detention: ${formatDuration(calc.totalSeconds)} (${formatDuration(calc.billableSeconds)} billable)`,
-          `Pay owed: ${formatMoney(calc.owedDollars)} (2 hrs free, $50/hr after)`
-        ];
-        if (state.firstStartedAt) {
-          const endText = state.running
-            ? "Still running"
-            : state.stoppedAt
-              ? `Stopped ${formatClock(state.stoppedAt)}`
-              : "Stopped";
-          parts.push(`Started ${formatClock(state.firstStartedAt)} · ${endText}`);
-        }
-        const summary = parts.join(" | ");
+        const calc = calculateDetention(state, Date.now());
+        const summary = buildSummaryText(state, calc);
 
         try {
           if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -922,12 +1867,105 @@
             document.execCommand("copy");
             showFeedback("Summary copied to clipboard.", 2800);
           } catch (_copyErr) {
-            showFeedback(summary, 6000);
+            showFeedback("Could not copy automatically. Long-press summary.", 4500);
           } finally {
             document.body.removeChild(textarea);
           }
         }
       }
+
+      function handleManualInChange() {
+        if (!state.segments.length) return;
+        const parsed = parseDatetimeLocalValue(el.manualInInput.value);
+        if (parsed === null) return;
+        const first = state.segments[0];
+        const maxAllowed = first.end !== null ? first.end : Date.now();
+        if (parsed > maxAllowed) {
+          el.editTimeHint.textContent = "In time cannot be after the end of the first segment.";
+          el.editTimeHint.classList.add("is-error");
+          el.manualInInput.value = toDatetimeLocalValue(first.start);
+          return;
+        }
+        first.start = parsed;
+        el.editTimeHint.textContent = "In time updated.";
+        el.editTimeHint.classList.remove("is-error");
+        persistAndRender("In time updated.");
+      }
+
+      function handleManualOutChange() {
+        const bounds = getSessionBounds(state);
+        if (!bounds.hasSession || bounds.running) return;
+        const parsed = parseDatetimeLocalValue(el.manualOutInput.value);
+        if (parsed === null) return;
+        const last = state.segments[state.segments.length - 1];
+        if (parsed < last.start) {
+          el.editTimeHint.textContent = "Out time cannot be before the last segment started.";
+          el.editTimeHint.classList.add("is-error");
+          el.manualOutInput.value = toDatetimeLocalValue(last.end);
+          return;
+        }
+        last.end = parsed;
+        el.editTimeHint.textContent = "Out time updated.";
+        el.editTimeHint.classList.remove("is-error");
+        persistAndRender("Out time updated.");
+      }
+
+      el.rateToggleBtn.addEventListener("click", () => {
+        el.detailsPanel.open = !el.detailsPanel.open;
+        if (el.detailsPanel.open) {
+          el.rateInput.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+      });
+
+      el.loadInput.addEventListener("input", () => {
+        state.loadNumber = el.loadInput.value;
+        persistAndRender();
+      });
+
+      el.facilityInput.addEventListener("input", () => {
+        state.facility = el.facilityInput.value;
+        persistAndRender();
+      });
+
+      el.apptInput.addEventListener("change", () => {
+        state.appointmentAt = parseDatetimeLocalValue(el.apptInput.value);
+        persistAndRender();
+      });
+
+      el.clearApptBtn.addEventListener("click", () => {
+        state.appointmentAt = null;
+        el.apptInput.value = "";
+        persistAndRender("Appointment cleared.");
+      });
+
+      el.basisArrivalBtn.addEventListener("click", () => {
+        state.freeTimeBasis = "arrival";
+        persistAndRender();
+      });
+
+      el.basisApptBtn.addEventListener("click", () => {
+        state.freeTimeBasis = "appointment";
+        persistAndRender();
+      });
+
+      el.freeHoursInput.addEventListener("input", () => {
+        const val = parseFloat(el.freeHoursInput.value);
+        if (Number.isFinite(val) && val >= 0) {
+          state.freeHours = Math.min(72, val);
+          persistAndRender();
+        }
+      });
+
+      el.rateInput.addEventListener("input", () => {
+        const val = parseFloat(el.rateInput.value);
+        if (Number.isFinite(val) && val >= 0) {
+          state.hourlyRate = Math.min(5000, val);
+          persistAndRender();
+        }
+      });
+
+      el.manualInInput.addEventListener("change", handleManualInChange);
+      el.manualOutInput.addEventListener("change", handleManualOutChange);
 
       el.startBtn.addEventListener("click", handleStart);
       el.stopBtn.addEventListener("click", handleStop);
@@ -939,16 +1977,47 @@
         if (!document.hidden) render();
       });
       window.addEventListener("focus", render);
+      window.addEventListener("online", renderFeedback);
+      window.addEventListener("offline", renderFeedback);
       window.addEventListener("storage", (event) => {
-        if (event.key === STORAGE_KEY) {
+        if (event.key === STORAGE_KEY_V2) {
           state = loadState();
-          if (state.running) startTicker();
+          if (getSessionBounds(state).running) startTicker();
           else stopTicker();
           render();
         }
       });
 
-      if (state.running) {
+      // Register service worker on HTTPS / localhost so the page reloads offline without signal.
+      if (
+        "serviceWorker" in navigator &&
+        (window.location.protocol === "https:" ||
+          window.location.hostname === "localhost" ||
+          window.location.hostname === "127.0.0.1")
+      ) {
+        window.addEventListener("load", () => {
+          navigator.serviceWorker.register("./sw.js").then((reg) => {
+            if (reg.active) {
+              offlineReady = true;
+              renderFeedback();
+            }
+            reg.addEventListener("updatefound", () => {
+              const installing = reg.installing;
+              if (!installing) return;
+              installing.addEventListener("statechange", () => {
+                if (installing.state === "activated") {
+                  offlineReady = true;
+                  renderFeedback();
+                }
+              });
+            });
+          }).catch(() => {
+            // Leave offlineReady false honestly if service worker registration fails.
+          });
+        });
+      }
+
+      if (getSessionBounds(state).running) {
         startTicker();
       }
       render();
