@@ -23,4 +23,6 @@ On your phone, add it to your Home Screen from Chrome (`⋮ → Add to Home scre
 
 ## License
 
-[MIT](LICENSE)
+## Copyright
+
+© 2026 Larry Stokes. All rights reserved. Drivers may use the live app free for their own loads. You may not copy, change, host or sell it without my written permission.
