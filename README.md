@@ -21,8 +21,6 @@ On your phone, add it to your Home Screen from Chrome (`⋮ → Add to Home scre
 
 > **Tip:** Always get your in and out times written and signed on the BOL as well—the timer records what you tapped, not proof you were on site.
 
-## License
-
 ## Copyright
 
 © 2026 Larry Stokes. All rights reserved. Drivers may use the live app free for their own loads. You may not copy, change, host or sell it without my written permission.
