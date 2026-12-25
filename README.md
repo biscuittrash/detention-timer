@@ -3,12 +3,13 @@
 Simple offline-ready detention timer built for phones.
 
 ## What's included
-- **Big Start / Stop / Resume buttons** with an explicit **segment & pause log** so stopping and resuming never hides a gap or shifts the `Billable at` timestamp.
-- **Full dates on every timestamp** (`In`, `Billable at`, `Out`, segment log, and copied summary—including years in the summary) so multi-day holds stay unambiguous.
-- **Load & Rate Details**: Load #, facility, appointment time, **free time from Arrival or Appointment** (handles early arrivals accurately), editable **free hours** and **$/hr rate** to match any ratecon, and manual **In / Out** time correction.
+- **Big Start / Stop / Resume buttons** with an explicit **segment & pause log** so stopping and resuming never hides a gap (even after a sub-second stop/restart) or shifts the `Billable at` timestamp.
+- **Full dates & time zones**: Every timestamp in the copied summary includes the date, year, and time zone (e.g. `Dec 24, 2026, 8:00 AM PST`).
+- **Edited-time audit markers**: Manually changing **In** or **Out** flags the timestamp on screen, in the time log, and in **Copy Summary** with the original tapped time (e.g. `In: 4:00 AM PST (edited, tapped 8:00 AM PST)`), and blocks future **In** / **Out** times.
+- **Load & Rate Details**: Load #, facility, appointment time, **free time from Arrival or Appointment** (early arrivals wait until appt; resetting always reverts to Arrival and missing-appointment mode warns clearly), editable **free hours** and **$/hr rate** to match any ratecon.
+- **Past Loads archive**: Resetting saves the completed load snapshot (with summary, dates, time zone, and edit markers) to **Past Loads** (up to 50 loads) so you can pull up a disputed claim weeks later.
 - **Honest storage status**: Verifies writes to `localStorage` and shows a persistent warning banner if the browser blocks storage or fills up—never claims a save succeeded when it didn't.
 - **True offline reload**: Includes a service worker (`sw.js`) and web app manifest (`manifest.webmanifest`) so once opened online, it reloads without cell signal and installs cleanly to your home screen.
-- **Copy Summary** button (broker-ready audit trail with load details, rate, dates, and pause log) and two-tap **Reset** confirmation (clears the load/session while keeping your preferred rate settings).
 - Automatic light and dark theme support.
 
 ## Usage

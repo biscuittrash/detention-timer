@@ -821,6 +821,131 @@
         font-size: 0.75rem;
       }
     }
+
+    .appt-banner {
+      display: none;
+      font-size: 0.8125rem;
+      font-weight: 600;
+      color: var(--dt-billable);
+      background: rgba(180, 83, 9, 0.11);
+      border: 1px solid rgba(180, 83, 9, 0.35);
+      border-radius: 12px;
+      padding: 9px 12px;
+      line-height: 1.35;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      .appt-banner {
+        background: rgba(251, 191, 36, 0.12);
+        border-color: rgba(251, 191, 36, 0.38);
+      }
+    }
+
+    .appt-banner.visible {
+      display: block;
+    }
+
+    .ts-tag {
+      display: none;
+      font-size: 0.6875rem;
+      font-weight: 700;
+      color: var(--dt-billable);
+      line-height: 1.2;
+      margin-top: 1px;
+    }
+
+    .ts-tag.visible {
+      display: block;
+    }
+
+    .field-hint.is-warning {
+      color: var(--dt-billable);
+      font-weight: 600;
+    }
+
+    .history-panel {
+      display: none;
+    }
+
+    .history-panel.visible {
+      display: block;
+    }
+
+    .history-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .history-item {
+      border: 1px solid var(--dt-border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      background: var(--dt-input-bg);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .history-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+    }
+
+    .history-title {
+      font-size: 0.875rem;
+      font-weight: 700;
+      color: var(--dt-text);
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .history-pay {
+      font-size: 0.9375rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      color: var(--dt-text);
+      flex-shrink: 0;
+    }
+
+    .history-pay.is-billable {
+      color: var(--dt-billable);
+    }
+
+    .history-meta {
+      font-size: 0.75rem;
+      color: var(--dt-muted);
+      font-variant-numeric: tabular-nums;
+      line-height: 1.35;
+    }
+
+    .history-edited {
+      color: var(--dt-billable);
+      font-weight: 700;
+    }
+
+    .history-actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    .history-actions .btn-mini {
+      min-height: 32px;
+      padding: 4px 10px;
+    }
+
+    .history-actions .btn-mini.confirming {
+      background: var(--dt-stop);
+      color: #ffffff;
+      border-color: var(--dt-stop);
+    }
   </style>
 </head>
 <body data-phase="idle" data-running="false">
@@ -833,6 +958,7 @@
 
       <div class="load-strip" id="loadStrip" aria-live="polite"></div>
       <div class="storage-banner" id="storageBanner" role="alert"></div>
+      <div class="appt-banner" id="apptBanner" role="alert"></div>
 
       <section class="readout-card" aria-label="Detention time and pay owed">
         <div class="status-row">
@@ -871,6 +997,7 @@
             <span class="ts-label">In</span>
             <span class="ts-date" id="inDate"></span>
             <span class="ts-value" id="inTime">—</span>
+            <span class="ts-tag" id="inTag"></span>
           </div>
           <div class="ts-item">
             <span class="ts-label">Billable at</span>
@@ -881,6 +1008,7 @@
             <span class="ts-label">Out</span>
             <span class="ts-date" id="outDate"></span>
             <span class="ts-value" id="outTime">—</span>
+            <span class="ts-tag" id="outTag"></span>
           </div>
         </div>
 
@@ -950,6 +1078,17 @@
           <p class="field-hint" id="editTimeHint">Start the timer to adjust In or Out times.</p>
         </div>
       </details>
+
+      <details class="details-panel history-panel" id="historyPanel">
+        <summary>
+          <span>Past Loads</span>
+          <span class="details-summary-meta" id="historyMeta">0 saved</span>
+          <span class="details-chevron" aria-hidden="true">▼</span>
+        </summary>
+        <div class="details-body">
+          <ul class="history-list" id="historyList"></ul>
+        </div>
+      </details>
     </div>
 
     <section class="controls" aria-label="Timer controls">
@@ -973,13 +1112,15 @@
 
       const STORAGE_KEY_V2 = "detention_timer_state_v2";
       const STORAGE_KEY_V1 = "detention_timer_state_v1";
+      const STORAGE_KEY_HISTORY = "detention_timer_history_v1";
       const STORAGE_TEST_KEY = "__detention_storage_test__";
+      const MAX_HISTORY = 50;
       const RESET_CONFIRM_MS = 3500;
       const HOUR_MS = 3600 * 1000;
 
       const defaultState = () => ({
         version: 2,
-        segments: [], // [{ start: ms, end: ms | null }, ...]
+        segments: [], // [{ start, end, tappedStart, tappedEnd, startEdited, endEdited }, ...]
         loadNumber: "",
         facility: "",
         appointmentAt: null, // ms timestamp or null
@@ -990,6 +1131,10 @@
 
       function isFiniteNum(v) {
         return typeof v === "number" && Number.isFinite(v);
+      }
+
+      function isMinuteDifferent(a, b) {
+        return isFiniteNum(a) && isFiniteNum(b) && Math.floor(a / 60000) !== Math.floor(b / 60000);
       }
 
       function sanitizeSegments(rawSegments) {
@@ -1003,13 +1148,22 @@
             : isFiniteNum(item.end)
               ? Math.max(start, Math.floor(item.end))
               : null;
-          cleaned.push({ start, end });
+          const tappedStart = isFiniteNum(item.tappedStart) ? Math.floor(item.tappedStart) : start;
+          const tappedEnd = end === null
+            ? null
+            : isFiniteNum(item.tappedEnd)
+              ? Math.floor(item.tappedEnd)
+              : end;
+          const startEdited = Boolean(item.startEdited) || isMinuteDifferent(start, tappedStart);
+          const endEdited = end !== null && (Boolean(item.endEdited) || isMinuteDifferent(end, tappedEnd));
+          cleaned.push({ start, end, tappedStart, tappedEnd, startEdited, endEdited });
         }
         cleaned.sort((a, b) => a.start - b.start);
         // Only the final segment can remain open/running.
         for (let i = 0; i < cleaned.length - 1; i++) {
           if (cleaned[i].end === null) {
             cleaned[i].end = cleaned[i + 1].start;
+            if (cleaned[i].tappedEnd === null) cleaned[i].tappedEnd = cleaned[i].end;
           } else if (cleaned[i].end > cleaned[i + 1].start) {
             cleaned[i].end = cleaned[i + 1].start;
           }
@@ -1077,15 +1231,34 @@
             running: false,
             firstStartedAt: null,
             lastStoppedAt: null,
+            inEdited: false,
+            inTappedAt: null,
+            outEdited: false,
+            outTappedAt: null,
+            hasEdits: false,
             hasSession: false
           };
         }
+        const first = segs[0];
         const last = segs[segs.length - 1];
         const running = last.end === null;
+        const inEdited = Boolean(first.startEdited) || isMinuteDifferent(first.start, first.tappedStart);
+        const outEdited = !running && (Boolean(last.endEdited) || isMinuteDifferent(last.end, last.tappedEnd));
+        const hasEdits = segs.some(
+          (s) =>
+            Boolean(s.startEdited) ||
+            isMinuteDifferent(s.start, s.tappedStart) ||
+            (s.end !== null && (Boolean(s.endEdited) || isMinuteDifferent(s.end, s.tappedEnd)))
+        );
         return {
           running,
-          firstStartedAt: segs[0].start,
+          firstStartedAt: first.start,
           lastStoppedAt: running ? null : last.end,
+          inEdited,
+          inTappedAt: isFiniteNum(first.tappedStart) ? first.tappedStart : first.start,
+          outEdited,
+          outTappedAt: running ? null : (isFiniteNum(last.tappedEnd) ? last.tappedEnd : last.end),
+          hasEdits,
           hasSession: true
         };
       }
@@ -1094,6 +1267,7 @@
         const freeMs = Math.max(0, currentState.freeHours) * HOUR_MS;
         const hourlyRate = Math.max(0, currentState.hourlyRate);
         const segs = currentState.segments || [];
+        const missingApptWarning = currentState.freeTimeBasis === "appointment" && !isFiniteNum(currentState.appointmentAt);
         const useAppt = currentState.freeTimeBasis === "appointment" && isFiniteNum(currentState.appointmentAt);
         const apptMs = useAppt ? currentState.appointmentAt : null;
 
@@ -1119,12 +1293,15 @@
           const durationMs = Math.max(0, segEnd - seg.start);
           totalElapsedMs += durationMs;
 
+          // Attach each qualifying pause directly to the segment it precedes so sub-second gaps never shift later pauses.
+          let pauseBefore = null;
           if (i > 0 && segs[i - 1].end !== null) {
             const gapStart = segs[i - 1].end;
             const gapEnd = seg.start;
             const gapMs = Math.max(0, gapEnd - gapStart);
             if (gapMs >= 1000) {
-              pauses.push({ start: gapStart, end: gapEnd, durationMs: gapMs });
+              pauseBefore = { start: gapStart, end: gapEnd, durationMs: gapMs };
+              pauses.push(pauseBefore);
             }
             totalPauseMs += gapMs;
           }
@@ -1161,10 +1338,18 @@
             freeRemainingMs = 0;
           }
 
+          const startEdited = Boolean(seg.startEdited) || isMinuteDifferent(seg.start, seg.tappedStart);
+          const endEdited = seg.end !== null && (Boolean(seg.endEdited) || isMinuteDifferent(seg.end, seg.tappedEnd));
+
           segmentLog.push({
             index: i + 1,
             start: seg.start,
             end: seg.end,
+            tappedStart: isFiniteNum(seg.tappedStart) ? seg.tappedStart : seg.start,
+            tappedEnd: seg.end === null ? null : (isFiniteNum(seg.tappedEnd) ? seg.tappedEnd : seg.end),
+            startEdited,
+            endEdited,
+            pauseBefore,
             effectiveEnd: segEnd,
             durationMs,
             billableMs: segBillableMs
@@ -1221,6 +1406,7 @@
           freeProgressPct,
           phase,
           useAppt,
+          missingApptWarning,
           arrivedEarly,
           arrivedLate,
           waitToApptSeconds,
@@ -1297,9 +1483,28 @@
         });
       }
 
+      function getTimeZoneAbbr(ts) {
+        try {
+          const parts = new Intl.DateTimeFormat("en-US", { timeZoneName: "short" }).formatToParts(new Date(ts));
+          const found = parts.find((p) => p.type === "timeZoneName");
+          return found ? found.value : "";
+        } catch (_err) {
+          return "";
+        }
+      }
+
+      function getTimeZoneName() {
+        try {
+          return Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+        } catch (_err) {
+          return "";
+        }
+      }
+
       function formatDateTimeFull(ts) {
         if (!isFiniteNum(ts)) return "—";
-        return `${formatDatePart(ts, true)}, ${formatTimeOnly(ts)}`;
+        const tz = getTimeZoneAbbr(ts);
+        return `${formatDatePart(ts, true)}, ${formatTimeOnly(ts)}${tz ? ` ${tz}` : ""}`;
       }
 
       function formatDateTimeCompact(ts) {
@@ -1320,6 +1525,12 @@
         return Number.isFinite(parsed) ? parsed : null;
       }
 
+      function formatEditedFull(actualTs, tappedTs, wasEdited) {
+        const base = formatDateTimeFull(actualTs);
+        if (!wasEdited || !isFiniteNum(tappedTs)) return base;
+        return `${base} (edited, tapped ${formatDateTimeFull(tappedTs)})`;
+      }
+
       function buildSummaryText(currentState, calc) {
         const lines = [];
         const loadBits = [];
@@ -1330,6 +1541,15 @@
         if (isFiniteNum(currentState.appointmentAt)) {
           const basisText = currentState.freeTimeBasis === "appointment" ? "free time from appt" : "free time from arrival";
           lines.push(`Appt: ${formatDateTimeFull(currentState.appointmentAt)} (${basisText})`);
+        } else if (calc.missingApptWarning) {
+          lines.push("Note: Free time set to Appointment, no appointment entered — calculated from arrival.");
+        }
+
+        const tzName = getTimeZoneName();
+        const refTs = calc.firstStartedAt || Date.now();
+        const tzAbbr = getTimeZoneAbbr(refTs);
+        if (tzName || tzAbbr) {
+          lines.push(`Time zone: ${tzName ? `${tzName}${tzAbbr ? ` (${tzAbbr})` : ""}` : tzAbbr}`);
         }
 
         const timeBits = [
@@ -1343,23 +1563,31 @@
         lines.push(`Pay owed: ${formatMoney(calc.owedDollars)} (${formatFreeShort(currentState.freeHours)}, ${formatRateShort(calc.hourlyRate)} after)`);
 
         if (calc.hasSession) {
-          const outText = calc.running ? "Still running" : formatDateTimeFull(calc.lastStoppedAt);
+          const inText = formatEditedFull(calc.firstStartedAt, calc.inTappedAt, calc.inEdited);
+          const outText = calc.running
+            ? "Still running"
+            : formatEditedFull(calc.lastStoppedAt, calc.outTappedAt, calc.outEdited);
           const billAtText = calc.billableAt !== null
             ? `${calc.billableProjected ? "Est. " : ""}${formatDateTimeFull(calc.billableAt)}`
             : "Not reached";
-          lines.push(`In: ${formatDateTimeFull(calc.firstStartedAt)} | Billable at: ${billAtText} | Out: ${outText}`);
+          lines.push(`In: ${inText}`);
+          lines.push(`Billable at: ${billAtText}`);
+          lines.push(`Out: ${outText}`);
         }
 
-        if (calc.segmentLog.length > 1 || calc.pauses.length > 0) {
+        if (calc.segmentLog.length > 1 || calc.pauses.length > 0 || calc.hasEdits) {
           lines.push("Log:");
           for (let i = 0; i < calc.segmentLog.length; i++) {
             const seg = calc.segmentLog[i];
-            const endLabel = seg.end === null ? "running" : formatDateTimeFull(seg.end);
-            lines.push(`- ${i + 1}) ${formatDateTimeFull(seg.start)} to ${endLabel} (${formatCompactDuration(seg.durationMs / 1000)})`);
-            if (i < calc.pauses.length) {
-              const p = calc.pauses[i];
+            if (seg.pauseBefore) {
+              const p = seg.pauseBefore;
               lines.push(`  [Pause] ${formatDateTimeFull(p.start)} to ${formatDateTimeFull(p.end)} (${formatCompactDuration(p.durationMs / 1000)})`);
             }
+            const startLabel = formatEditedFull(seg.start, seg.tappedStart, seg.startEdited);
+            const endLabel = seg.end === null
+              ? "running"
+              : formatEditedFull(seg.end, seg.tappedEnd, seg.endEdited);
+            lines.push(`- ${i + 1}) ${startLabel} to ${endLabel} (${formatCompactDuration(seg.durationMs / 1000)})`);
           }
         }
 
@@ -1432,14 +1660,46 @@
         }
       }
 
+      function loadHistory() {
+        if (!storageState.ok) return [];
+        try {
+          const raw = window.localStorage.getItem(STORAGE_KEY_HISTORY);
+          if (!raw) return [];
+          const parsed = JSON.parse(raw);
+          if (!Array.isArray(parsed)) return [];
+          return parsed.filter((item) => item && typeof item === "object" && typeof item.id === "string" && typeof item.summary === "string").slice(0, MAX_HISTORY);
+        } catch (_err) {
+          return [];
+        }
+      }
+
+      function saveHistory(list) {
+        try {
+          const serialized = JSON.stringify(list);
+          window.localStorage.setItem(STORAGE_KEY_HISTORY, serialized);
+          const verify = window.localStorage.getItem(STORAGE_KEY_HISTORY);
+          if (verify !== serialized) {
+            storageState = { ok: false, reason: "Device did not save your load history" };
+            return false;
+          }
+          storageState = { ok: true, reason: "" };
+          return true;
+        } catch (_err) {
+          storageState = { ok: false, reason: "History not saved — storage is blocked or full" };
+          return false;
+        }
+      }
+
       // Expose pure helpers for automated verification without affecting UI.
       window.__DETENTION_CALC__ = {
         STORAGE_KEY_V2,
         STORAGE_KEY_V1,
+        STORAGE_KEY_HISTORY,
         calculateDetention,
         formatDuration,
         formatMoney,
         formatDateTimeFull,
+        getTimeZoneAbbr,
         buildSummaryText,
         sanitizeState,
         migrateV1State
@@ -1449,6 +1709,7 @@
         rateToggleBtn: document.getElementById("rateToggleBtn"),
         loadStrip: document.getElementById("loadStrip"),
         storageBanner: document.getElementById("storageBanner"),
+        apptBanner: document.getElementById("apptBanner"),
         statusText: document.getElementById("statusText"),
         phaseDetail: document.getElementById("phaseDetail"),
         timerCaption: document.getElementById("timerCaption"),
@@ -1460,15 +1721,20 @@
         progressEndLabel: document.getElementById("progressEndLabel"),
         inDate: document.getElementById("inDate"),
         inTime: document.getElementById("inTime"),
+        inTag: document.getElementById("inTag"),
         billableDate: document.getElementById("billableDate"),
         billableTime: document.getElementById("billableTime"),
         outDate: document.getElementById("outDate"),
         outTime: document.getElementById("outTime"),
+        outTag: document.getElementById("outTag"),
         timeLogWrap: document.getElementById("timeLogWrap"),
         logSummary: document.getElementById("logSummary"),
         logList: document.getElementById("logList"),
         detailsPanel: document.getElementById("detailsPanel"),
         detailsMeta: document.getElementById("detailsMeta"),
+        historyPanel: document.getElementById("historyPanel"),
+        historyMeta: document.getElementById("historyMeta"),
+        historyList: document.getElementById("historyList"),
         loadInput: document.getElementById("loadInput"),
         facilityInput: document.getElementById("facilityInput"),
         apptInput: document.getElementById("apptInput"),
@@ -1489,8 +1755,11 @@
       };
 
       let state = loadState();
+      let pastLoads = loadHistory();
       let tickInterval = null;
       let resetConfirmTimer = null;
+      let deleteConfirmTimer = null;
+      let confirmingDeleteId = null;
       let feedbackTimer = null;
       let isConfirmingReset = false;
       let transientMessage = null;
@@ -1519,6 +1788,16 @@
         } else {
           el.storageBanner.textContent = "";
           el.storageBanner.classList.remove("visible");
+        }
+      }
+
+      function updateApptBanner(calc) {
+        if (calc.missingApptWarning) {
+          el.apptBanner.textContent = "⚠ Free time is set to Appointment, but no appointment time is entered — currently billing from Arrival.";
+          el.apptBanner.classList.add("visible");
+        } else {
+          el.apptBanner.textContent = "";
+          el.apptBanner.classList.remove("visible");
         }
       }
 
@@ -1561,13 +1840,13 @@
         if (!saved) {
           showFeedback("⚠ Save failed — storage is blocked or full.", 4500);
         } else if (message) {
-          showFeedback(message, 2200);
+          showFeedback(message, 2600);
         } else {
           renderFeedback();
         }
       }
 
-      function syncInputsFromState() {
+      function syncInputsFromState(nowMs) {
         const active = document.activeElement;
         if (active !== el.loadInput) el.loadInput.value = state.loadNumber;
         if (active !== el.facilityInput) el.facilityInput.value = state.facility;
@@ -1580,6 +1859,9 @@
         el.basisApptBtn.setAttribute("aria-pressed", String(state.freeTimeBasis === "appointment"));
 
         const bounds = getSessionBounds(state);
+        const maxLocal = toDatetimeLocalValue(nowMs);
+        el.manualInInput.max = maxLocal;
+        el.manualOutInput.max = maxLocal;
         el.manualInInput.disabled = !bounds.hasSession;
         el.manualOutInput.disabled = !bounds.hasSession || bounds.running;
 
@@ -1592,11 +1874,20 @@
             : "";
         }
         if (!el.editTimeHint.classList.contains("is-error")) {
-          el.editTimeHint.textContent = !bounds.hasSession
-            ? "Start the timer to adjust In or Out times."
-            : bounds.running
-              ? "Adjusts first check-in. Stop timer to edit Out time."
-              : "Adjusts first check-in or final check-out.";
+          if (!bounds.hasSession) {
+            el.editTimeHint.textContent = "Start the timer to adjust In or Out times.";
+          } else if (bounds.running) {
+            el.editTimeHint.textContent = bounds.inEdited
+              ? `In edited (tapped ${formatTimeOnly(bounds.inTappedAt)}). Stop timer to edit Out.`
+              : "Adjusts first check-in. Stop timer to edit Out time.";
+          } else if (bounds.inEdited || bounds.outEdited) {
+            const notes = [];
+            if (bounds.inEdited) notes.push(`In edited (tapped ${formatTimeOnly(bounds.inTappedAt)})`);
+            if (bounds.outEdited) notes.push(`Out edited (tapped ${formatTimeOnly(bounds.outTappedAt)})`);
+            el.editTimeHint.textContent = `${notes.join(" · ")}. Edits are noted in the summary.`;
+          } else {
+            el.editTimeHint.textContent = "Adjusts first check-in or final check-out. Edits are noted in the summary.";
+          }
         }
       }
 
@@ -1610,6 +1901,14 @@
         el.resetBtn.textContent = "Reset";
       }
 
+      function cancelDeleteConfirm() {
+        confirmingDeleteId = null;
+        if (deleteConfirmTimer) {
+          clearTimeout(deleteConfirmTimer);
+          deleteConfirmTimer = null;
+        }
+      }
+
       function setTimestampCell(dateEl, timeEl, ts, prefix = "") {
         if (!isFiniteNum(ts)) {
           dateEl.textContent = "";
@@ -1620,20 +1919,22 @@
         timeEl.textContent = `${prefix}${formatTimeOnly(ts)}`;
       }
 
-      function formatCompactRange(startTs, endTs) {
-        if (endTs === null) {
-          return `${formatDateTimeCompact(startTs)} – running`;
-        }
+      function formatCompactRange(startTs, endTs, startEdited = false, tappedStart = null, endEdited = false, tappedEnd = null) {
         const sDate = formatDatePart(startTs, false);
-        const eDate = formatDatePart(endTs, false);
-        if (sDate === eDate) {
-          return `${sDate}, ${formatTimeOnly(startTs)} – ${formatTimeOnly(endTs)}`;
+        const startNote = startEdited && isFiniteNum(tappedStart) ? ` (edited, tapped ${formatTimeOnly(tappedStart)})` : "";
+        if (endTs === null) {
+          return `${sDate}, ${formatTimeOnly(startTs)}${startNote} – running`;
         }
-        return `${formatDateTimeCompact(startTs)} – ${formatDateTimeCompact(endTs)}`;
+        const eDate = formatDatePart(endTs, false);
+        const endNote = endEdited && isFiniteNum(tappedEnd) ? ` (edited, tapped ${formatTimeOnly(tappedEnd)})` : "";
+        if (sDate === eDate) {
+          return `${sDate}, ${formatTimeOnly(startTs)}${startNote} – ${formatTimeOnly(endTs)}${endNote}`;
+        }
+        return `${sDate}, ${formatTimeOnly(startTs)}${startNote} – ${eDate}, ${formatTimeOnly(endTs)}${endNote}`;
       }
 
       function renderTimeLog(calc) {
-        const showLog = calc.segmentLog.length > 1 || calc.pauses.length > 0;
+        const showLog = calc.segmentLog.length > 1 || calc.pauses.length > 0 || calc.hasEdits;
         el.timeLogWrap.classList.toggle("visible", showLog);
         if (!showLog) {
           el.logList.innerHTML = "";
@@ -1641,27 +1942,18 @@
           return;
         }
 
+        const bits = [];
         const segWord = calc.segmentLog.length === 1 ? "segment" : "segments";
-        el.logSummary.textContent = calc.totalPauseSeconds > 0
-          ? `${calc.segmentLog.length} ${segWord} · ${formatCompactDuration(calc.totalPauseSeconds)} paused`
-          : `${calc.segmentLog.length} ${segWord}`;
+        bits.push(`${calc.segmentLog.length} ${segWord}`);
+        if (calc.totalPauseSeconds > 0) bits.push(`${formatCompactDuration(calc.totalPauseSeconds)} paused`);
+        if (calc.hasEdits) bits.push("edited");
+        el.logSummary.textContent = bits.join(" · ");
 
         const frag = document.createDocumentFragment();
         for (let i = 0; i < calc.segmentLog.length; i++) {
           const seg = calc.segmentLog[i];
-          const li = document.createElement("li");
-          li.className = "log-row";
-          const spanLabel = document.createElement("span");
-          spanLabel.textContent = `${i + 1}. ${formatCompactRange(seg.start, seg.end)}`;
-          const spanDur = document.createElement("span");
-          spanDur.className = "log-dur";
-          spanDur.textContent = formatCompactDuration(seg.durationMs / 1000);
-          li.appendChild(spanLabel);
-          li.appendChild(spanDur);
-          frag.appendChild(li);
-
-          if (i < calc.pauses.length) {
-            const p = calc.pauses[i];
+          if (seg.pauseBefore) {
+            const p = seg.pauseBefore;
             const gapLi = document.createElement("li");
             gapLi.className = "log-row is-gap";
             const gapLabel = document.createElement("span");
@@ -1673,9 +1965,160 @@
             gapLi.appendChild(gapDur);
             frag.appendChild(gapLi);
           }
+
+          const li = document.createElement("li");
+          li.className = "log-row";
+          const spanLabel = document.createElement("span");
+          spanLabel.textContent = `${i + 1}. ${formatCompactRange(seg.start, seg.end, seg.startEdited, seg.tappedStart, seg.endEdited, seg.tappedEnd)}`;
+          const spanDur = document.createElement("span");
+          spanDur.className = "log-dur";
+          spanDur.textContent = formatCompactDuration(seg.durationMs / 1000);
+          li.appendChild(spanLabel);
+          li.appendChild(spanDur);
+          frag.appendChild(li);
         }
         el.logList.innerHTML = "";
         el.logList.appendChild(frag);
+      }
+
+      async function copyText(text, successMsg = "Summary copied to clipboard.") {
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+          } else {
+            throw new Error("Clipboard API unavailable");
+          }
+          showFeedback(successMsg, 2800);
+        } catch (_err) {
+          const textarea = document.createElement("textarea");
+          textarea.value = text;
+          textarea.setAttribute("readonly", "");
+          textarea.style.position = "fixed";
+          textarea.style.opacity = "0";
+          document.body.appendChild(textarea);
+          textarea.select();
+          try {
+            document.execCommand("copy");
+            showFeedback(successMsg, 2800);
+          } catch (_copyErr) {
+            showFeedback("Could not copy automatically. Long-press summary.", 4500);
+          } finally {
+            document.body.removeChild(textarea);
+          }
+        }
+      }
+
+      function renderHistory() {
+        const hasHistory = pastLoads.length > 0;
+        el.historyPanel.classList.toggle("visible", hasHistory);
+        if (!hasHistory) {
+          el.historyList.innerHTML = "";
+          el.historyMeta.textContent = "0 saved";
+          return;
+        }
+        el.historyMeta.textContent = `${pastLoads.length} saved`;
+        const frag = document.createDocumentFragment();
+        for (const item of pastLoads) {
+          const li = document.createElement("li");
+          li.className = "history-item";
+
+          const top = document.createElement("div");
+          top.className = "history-top";
+          const title = document.createElement("span");
+          title.className = "history-title";
+          title.textContent = item.label || "Untitled load";
+          const pay = document.createElement("span");
+          pay.className = `history-pay${item.billableSeconds > 0 ? " is-billable" : ""}`;
+          pay.textContent = formatMoney(item.owedDollars || 0);
+          top.appendChild(title);
+          top.appendChild(pay);
+
+          const meta = document.createElement("div");
+          meta.className = "history-meta";
+          const metaParts = [
+            formatDatePart(item.startedAt || item.savedAt, true) + (item.timeZone ? ` ${item.timeZone}` : ""),
+            `${formatDuration(item.totalSeconds || 0)} on-clock`,
+            `${formatDuration(item.billableSeconds || 0)} billable`
+          ];
+          meta.textContent = metaParts.join(" · ");
+          if (item.hasEdits) {
+            const sep = document.createTextNode(" · ");
+            const ed = document.createElement("span");
+            ed.className = "history-edited";
+            ed.textContent = "edited";
+            meta.appendChild(sep);
+            meta.appendChild(ed);
+          }
+
+          const actions = document.createElement("div");
+          actions.className = "history-actions";
+          const copyBtn = document.createElement("button");
+          copyBtn.type = "button";
+          copyBtn.className = "btn-mini";
+          copyBtn.textContent = "Copy";
+          copyBtn.addEventListener("click", () => {
+            copyText(item.summary, "Past load summary copied.");
+          });
+
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = `btn-mini${confirmingDeleteId === item.id ? " confirming" : ""}`;
+          delBtn.textContent = confirmingDeleteId === item.id ? "Tap again" : "Delete";
+          delBtn.addEventListener("click", () => {
+            if (confirmingDeleteId !== item.id) {
+              cancelDeleteConfirm();
+              confirmingDeleteId = item.id;
+              renderHistory();
+              deleteConfirmTimer = setTimeout(() => {
+                cancelDeleteConfirm();
+                renderHistory();
+              }, RESET_CONFIRM_MS);
+              return;
+            }
+            cancelDeleteConfirm();
+            pastLoads = pastLoads.filter((x) => x.id !== item.id);
+            const saved = saveHistory(pastLoads);
+            renderHistory();
+            if (!saved) {
+              showFeedback("⚠ Delete could not be saved to device storage.", 4000);
+            } else {
+              showFeedback("Past load deleted.", 2000);
+            }
+          });
+
+          actions.appendChild(copyBtn);
+          actions.appendChild(delBtn);
+
+          li.appendChild(top);
+          li.appendChild(meta);
+          li.appendChild(actions);
+          frag.appendChild(li);
+        }
+        el.historyList.innerHTML = "";
+        el.historyList.appendChild(frag);
+      }
+
+      function archiveCurrentLoad(nowMs) {
+        const calc = calculateDetention(state, nowMs);
+        if (!calc.hasSession) return { archived: false, saved: true };
+        const labelBits = [];
+        if (state.loadNumber.trim()) labelBits.push(`Load #${state.loadNumber.trim()}`);
+        if (state.facility.trim()) labelBits.push(state.facility.trim());
+        const entry = {
+          id: `${nowMs}-${Math.random().toString(36).slice(2, 8)}`,
+          savedAt: nowMs,
+          startedAt: calc.firstStartedAt,
+          label: labelBits.join(" — ") || "Untitled load",
+          timeZone: getTimeZoneAbbr(calc.firstStartedAt || nowMs),
+          totalSeconds: calc.totalSeconds,
+          billableSeconds: calc.billableSeconds,
+          owedDollars: calc.owedDollars,
+          hasEdits: calc.hasEdits,
+          summary: buildSummaryText(state, calc)
+        };
+        pastLoads = [entry, ...pastLoads].slice(0, MAX_HISTORY);
+        const saved = saveHistory(pastLoads);
+        return { archived: true, saved };
       }
 
       function render() {
@@ -1695,6 +2138,8 @@
         el.loadStrip.classList.toggle("visible", stripBits.length > 0);
         el.detailsMeta.textContent = stripBits.length > 0 ? stripBits[0] : "Edit load, appt, rate";
 
+        updateApptBanner(calc);
+
         el.timerDisplay.textContent = formatDuration(calc.totalSeconds);
         el.timerCaption.textContent = calc.totalPauseSeconds > 0 ? "On-Clock Time (Excl. Pauses)" : "Elapsed Time";
         el.payDisplay.textContent = formatMoney(calc.owedDollars);
@@ -1707,9 +2152,11 @@
           el.phaseDetail.textContent = state.freeHours === 0
             ? "Immediate billing"
             : `${formatDuration(state.freeHours * 3600)} free`;
-          el.paySub.textContent = state.freeHours === 0
-            ? `Bills immediately at ${formatRateShort(calc.hourlyRate)}`
-            : `Billing starts after ${formatFreeShort(state.freeHours).replace(" free", "")}`;
+          el.paySub.textContent = calc.missingApptWarning
+            ? "No appt entered — will bill from Arrival"
+            : state.freeHours === 0
+              ? `Bills immediately at ${formatRateShort(calc.hourlyRate)}`
+              : `Billing starts after ${formatFreeShort(state.freeHours).replace(" free", "")}`;
         } else if (calc.phase === "waiting") {
           el.statusText.textContent = calc.running ? "Early · Waiting for appt" : "Paused · Before appt";
           el.phaseDetail.textContent = calc.running
@@ -1719,9 +2166,11 @@
         } else if (calc.phase === "free") {
           el.statusText.textContent = calc.running ? "Free time" : "Paused · Free time";
           el.phaseDetail.textContent = `${formatDuration(calc.freeRemainingSeconds)} free left`;
-          el.paySub.textContent = calc.arrivedEarly
-            ? `Billing in ${formatCompactDuration(calc.freeRemainingSeconds)} (from appt)`
-            : `Billing starts in ${formatCompactDuration(calc.freeRemainingSeconds)}`;
+          el.paySub.textContent = calc.missingApptWarning
+            ? `No appt entered — billing from Arrival (${formatCompactDuration(calc.freeRemainingSeconds)} left)`
+            : calc.arrivedEarly
+              ? `Billing in ${formatCompactDuration(calc.freeRemainingSeconds)} (from appt)`
+              : `Billing starts in ${formatCompactDuration(calc.freeRemainingSeconds)}`;
         } else {
           el.statusText.textContent = calc.running ? "Billable detention" : "Stopped · Billable";
           el.phaseDetail.textContent = `${formatDuration(calc.billableSeconds)} billable`;
@@ -1729,8 +2178,10 @@
         }
 
         // Update basis hint clearly
-        if (state.freeTimeBasis === "appointment" && !isFiniteNum(state.appointmentAt)) {
-          el.basisHint.textContent = "Set an appointment time above to count free time from it.";
+        el.basisHint.classList.remove("is-warning");
+        if (calc.missingApptWarning) {
+          el.basisHint.textContent = "No appointment time entered — billing from Arrival until you set one.";
+          el.basisHint.classList.add("is-warning");
         } else if (state.freeTimeBasis === "appointment" && isFiniteNum(state.appointmentAt)) {
           if (calc.arrivedEarly) {
             el.basisHint.textContent = `Arrived early — free time starts at ${formatDateTimeCompact(state.appointmentAt)}.`;
@@ -1743,8 +2194,10 @@
           el.basisHint.textContent = "Counts free time from when you tap Start.";
         }
 
-        // Timestamps with dates
+        // Timestamps with dates + edited indicators
         setTimestampCell(el.inDate, el.inTime, calc.firstStartedAt);
+        el.inTag.textContent = calc.inEdited ? "edited" : "";
+        el.inTag.classList.toggle("visible", calc.inEdited);
 
         if (!calc.hasSession) {
           setTimestampCell(el.billableDate, el.billableTime, null);
@@ -1761,8 +2214,11 @@
         }
 
         setTimestampCell(el.outDate, el.outTime, calc.running ? null : calc.lastStoppedAt);
+        el.outTag.textContent = calc.outEdited ? "edited" : "";
+        el.outTag.classList.toggle("visible", calc.outEdited);
 
         renderTimeLog(calc);
+        renderHistory();
 
         el.startBtn.disabled = calc.running;
         el.startBtn.textContent = !calc.running && calc.hasSession ? "Resume" : "Start";
@@ -1770,7 +2226,7 @@
         el.copyBtn.disabled = !calc.hasSession;
         el.resetBtn.disabled = !calc.hasSession;
 
-        syncInputsFromState();
+        syncInputsFromState(now);
         renderFeedback();
 
         if (calc.running) {
@@ -1801,7 +2257,14 @@
         const now = Date.now();
         // Guard against clock skew moving before previous end.
         const segStart = bounds.lastStoppedAt !== null && now < bounds.lastStoppedAt ? bounds.lastStoppedAt : now;
-        state.segments.push({ start: segStart, end: null });
+        state.segments.push({
+          start: segStart,
+          end: null,
+          tappedStart: segStart,
+          tappedEnd: null,
+          startEdited: false,
+          endEdited: false
+        });
         startTicker();
         persistAndRender(bounds.hasSession ? "Timer resumed." : "Timer running.");
       }
@@ -1812,7 +2275,10 @@
         cancelResetConfirm();
         const now = Date.now();
         const last = state.segments[state.segments.length - 1];
-        last.end = Math.max(last.start, now);
+        const segEnd = Math.max(last.start, now);
+        last.end = segEnd;
+        last.tappedEnd = segEnd;
+        last.endEdited = false;
         stopTicker();
         persistAndRender("Timer stopped.");
       }
@@ -1823,7 +2289,7 @@
           isConfirmingReset = true;
           el.resetBtn.classList.add("confirming");
           el.resetBtn.textContent = "Tap again";
-          showFeedback("Tap Reset again to clear this session.", RESET_CONFIRM_MS);
+          showFeedback("Tap Reset again to save to Past Loads & start fresh.", RESET_CONFIRM_MS);
           resetConfirmTimer = setTimeout(() => {
             cancelResetConfirm();
           }, RESET_CONFIRM_MS);
@@ -1832,64 +2298,60 @@
 
         cancelResetConfirm();
         stopTicker();
-        // Keep carrier's preferred freeHours, hourlyRate, and freeTimeBasis sticky.
+        const archiveResult = archiveCurrentLoad(Date.now());
+        // Keep carrier's preferred freeHours and hourlyRate sticky, but ALWAYS reset freeTimeBasis to arrival
+        // so the next load never silently inherits Appointment mode without an appointment time.
         state = {
           ...defaultState(),
           freeHours: state.freeHours,
           hourlyRate: state.hourlyRate,
-          freeTimeBasis: state.freeTimeBasis
+          freeTimeBasis: "arrival"
         };
         el.editTimeHint.textContent = "Start the timer to adjust In or Out times.";
         el.editTimeHint.classList.remove("is-error");
-        persistAndRender("Session reset. Rate settings kept.");
+        if (archiveResult.archived && !archiveResult.saved) {
+          saveState(state);
+          render();
+          showFeedback("⚠ Reset done, but Past Loads could not save (storage blocked/full).", 4800);
+        } else {
+          persistAndRender(archiveResult.archived
+            ? "Saved to Past Loads & reset. Free time reset to Arrival."
+            : "Session reset. Free time reset to Arrival.");
+        }
       }
 
-      async function handleCopy() {
+      function handleCopy() {
         const calc = calculateDetention(state, Date.now());
         const summary = buildSummaryText(state, calc);
-
-        try {
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            await navigator.clipboard.writeText(summary);
-          } else {
-            throw new Error("Clipboard API unavailable");
-          }
-          showFeedback("Summary copied to clipboard.", 2800);
-        } catch (_err) {
-          const textarea = document.createElement("textarea");
-          textarea.value = summary;
-          textarea.setAttribute("readonly", "");
-          textarea.style.position = "fixed";
-          textarea.style.opacity = "0";
-          document.body.appendChild(textarea);
-          textarea.select();
-          try {
-            document.execCommand("copy");
-            showFeedback("Summary copied to clipboard.", 2800);
-          } catch (_copyErr) {
-            showFeedback("Could not copy automatically. Long-press summary.", 4500);
-          } finally {
-            document.body.removeChild(textarea);
-          }
-        }
+        return copyText(summary, "Summary copied to clipboard.");
       }
 
       function handleManualInChange() {
         if (!state.segments.length) return;
         const parsed = parseDatetimeLocalValue(el.manualInInput.value);
         if (parsed === null) return;
+        const now = Date.now();
         const first = state.segments[0];
-        const maxAllowed = first.end !== null ? first.end : Date.now();
+        if (parsed > now) {
+          el.editTimeHint.textContent = "In time cannot be in the future.";
+          el.editTimeHint.classList.add("is-error");
+          el.manualInInput.value = toDatetimeLocalValue(first.start);
+          return;
+        }
+        const maxAllowed = first.end !== null ? first.end : now;
         if (parsed > maxAllowed) {
           el.editTimeHint.textContent = "In time cannot be after the end of the first segment.";
           el.editTimeHint.classList.add("is-error");
           el.manualInInput.value = toDatetimeLocalValue(first.start);
           return;
         }
+        if (!isFiniteNum(first.tappedStart)) {
+          first.tappedStart = first.start;
+        }
         first.start = parsed;
-        el.editTimeHint.textContent = "In time updated.";
+        first.startEdited = isMinuteDifferent(first.start, first.tappedStart);
         el.editTimeHint.classList.remove("is-error");
-        persistAndRender("In time updated.");
+        persistAndRender(first.startEdited ? "In time updated (marked edited)." : "In time restored to tapped time.");
       }
 
       function handleManualOutChange() {
@@ -1897,18 +2359,29 @@
         if (!bounds.hasSession || bounds.running) return;
         const parsed = parseDatetimeLocalValue(el.manualOutInput.value);
         if (parsed === null) return;
+        const now = Date.now();
         const last = state.segments[state.segments.length - 1];
+        if (parsed > now) {
+          el.editTimeHint.textContent = "Out time cannot be in the future.";
+          el.editTimeHint.classList.add("is-error");
+          el.manualOutInput.value = toDatetimeLocalValue(last.end);
+          return;
+        }
         if (parsed < last.start) {
           el.editTimeHint.textContent = "Out time cannot be before the last segment started.";
           el.editTimeHint.classList.add("is-error");
           el.manualOutInput.value = toDatetimeLocalValue(last.end);
           return;
         }
+        if (!isFiniteNum(last.tappedEnd)) {
+          last.tappedEnd = last.end;
+        }
         last.end = parsed;
-        el.editTimeHint.textContent = "Out time updated.";
+        last.endEdited = isMinuteDifferent(last.end, last.tappedEnd);
         el.editTimeHint.classList.remove("is-error");
-        persistAndRender("Out time updated.");
+        persistAndRender(last.endEdited ? "Out time updated (marked edited)." : "Out time restored to tapped time.");
       }
+
 
       el.rateToggleBtn.addEventListener("click", () => {
         el.detailsPanel.open = !el.detailsPanel.open;
