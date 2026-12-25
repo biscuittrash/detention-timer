@@ -1086,6 +1086,7 @@
           <span class="details-chevron" aria-hidden="true">▼</span>
         </summary>
         <div class="details-body">
+          <p class="field-hint">Stored in this browser only. Clearing browser data or losing this phone erases them—text or email yourself each summary.</p>
           <ul class="history-list" id="historyList"></ul>
         </div>
       </details>
@@ -1594,8 +1595,14 @@
         return lines.join("\n");
       }
 
-      // Honest storage layer: never claims a save succeeded unless read-back matches.
+      // Honest storage layer: track session and history saves independently so a small session write
+      // can never mask a failed Past Loads write (e.g., when storage quota is full).
       let storageState = { ok: false, reason: "" };
+      let historyStorageState = { ok: true, reason: "" };
+
+      function isStorageHealthy() {
+        return storageState.ok && historyStorageState.ok;
+      }
 
       function probeStorage() {
         try {
@@ -1667,8 +1674,10 @@
           if (!raw) return [];
           const parsed = JSON.parse(raw);
           if (!Array.isArray(parsed)) return [];
+          historyStorageState = { ok: true, reason: "" };
           return parsed.filter((item) => item && typeof item === "object" && typeof item.id === "string" && typeof item.summary === "string").slice(0, MAX_HISTORY);
         } catch (_err) {
+          historyStorageState = { ok: false, reason: "Could not read Past Loads" };
           return [];
         }
       }
@@ -1679,13 +1688,13 @@
           window.localStorage.setItem(STORAGE_KEY_HISTORY, serialized);
           const verify = window.localStorage.getItem(STORAGE_KEY_HISTORY);
           if (verify !== serialized) {
-            storageState = { ok: false, reason: "Device did not save your load history" };
+            historyStorageState = { ok: false, reason: "Could not save to Past Loads" };
             return false;
           }
-          storageState = { ok: true, reason: "" };
+          historyStorageState = { ok: true, reason: "" };
           return true;
         } catch (_err) {
-          storageState = { ok: false, reason: "History not saved — storage is blocked or full" };
+          historyStorageState = { ok: false, reason: "Could not save to Past Loads — storage is blocked or full" };
           return false;
         }
       }
@@ -1761,14 +1770,22 @@
       let deleteConfirmTimer = null;
       let confirmingDeleteId = null;
       let feedbackTimer = null;
-      let isConfirmingReset = false;
+      let resetMode = "idle"; // "idle" | "confirm" | "force"
+      let lastHistoryRenderKey = null;
       let transientMessage = null;
+      let transientIsWarning = false;
       let offlineReady = false;
 
       function getStatusLine() {
         if (!storageState.ok) {
           return {
             text: "⚠ Not saved on this device. Copy summary before closing.",
+            cls: "is-warning"
+          };
+        }
+        if (!historyStorageState.ok) {
+          return {
+            text: `⚠ ${historyStorageState.reason}. Copy summary before resetting.`,
             cls: "is-warning"
           };
         }
@@ -1782,8 +1799,14 @@
       }
 
       function updateStorageBanner() {
-        if (!storageState.ok) {
+        if (resetMode === "force") {
+          el.storageBanner.textContent = "⚠ Could not save this load to Past Loads — kept on screen. Copy the summary first, then tap Reset anyway.";
+          el.storageBanner.classList.add("visible");
+        } else if (!storageState.ok) {
           el.storageBanner.textContent = `⚠ ${storageState.reason}. Changes stay in memory only—copy your summary before closing.`;
+          el.storageBanner.classList.add("visible");
+        } else if (!historyStorageState.ok) {
+          el.storageBanner.textContent = `⚠ ${historyStorageState.reason}. Copy your summary before resetting or closing.`;
           el.storageBanner.classList.add("visible");
         } else {
           el.storageBanner.textContent = "";
@@ -1801,8 +1824,9 @@
         }
       }
 
-      function showFeedback(message, persistMs = 2800) {
+      function showFeedback(message, persistMs = 2800, isWarning = false) {
         transientMessage = message;
+        transientIsWarning = isWarning;
         if (feedbackTimer) {
           clearTimeout(feedbackTimer);
           feedbackTimer = null;
@@ -1811,6 +1835,7 @@
         if (persistMs > 0) {
           feedbackTimer = setTimeout(() => {
             transientMessage = null;
+            transientIsWarning = false;
             renderFeedback();
           }, persistMs);
         }
@@ -1818,15 +1843,9 @@
 
       function renderFeedback() {
         updateStorageBanner();
-        if (!storageState.ok && !transientMessage) {
-          const status = getStatusLine();
-          el.feedback.textContent = status.text;
-          el.feedback.className = `footer-note ${status.cls}`;
-          return;
-        }
         if (transientMessage) {
           el.feedback.textContent = transientMessage;
-          el.feedback.className = "footer-note";
+          el.feedback.className = `footer-note${transientIsWarning ? " is-warning" : ""}`;
           return;
         }
         const status = getStatusLine();
@@ -1892,7 +1911,7 @@
       }
 
       function cancelResetConfirm() {
-        isConfirmingReset = false;
+        resetMode = "idle";
         if (resetConfirmTimer) {
           clearTimeout(resetConfirmTimer);
           resetConfirmTimer = null;
@@ -2009,6 +2028,15 @@
       }
 
       function renderHistory() {
+        const renderKey = JSON.stringify({
+          confirmingDeleteId,
+          items: pastLoads.map((x) => [x.id, x.label, x.owedDollars, x.totalSeconds, x.billableSeconds, x.hasEdits, x.timeZone])
+        });
+        if (renderKey === lastHistoryRenderKey) {
+          return;
+        }
+        lastHistoryRenderKey = renderKey;
+
         const hasHistory = pastLoads.length > 0;
         el.historyPanel.classList.toggle("visible", hasHistory);
         if (!hasHistory) {
@@ -2076,14 +2104,17 @@
               return;
             }
             cancelDeleteConfirm();
-            pastLoads = pastLoads.filter((x) => x.id !== item.id);
-            const saved = saveHistory(pastLoads);
-            renderHistory();
+            const nextList = pastLoads.filter((x) => x.id !== item.id);
+            const saved = saveHistory(nextList);
             if (!saved) {
-              showFeedback("⚠ Delete could not be saved to device storage.", 4000);
-            } else {
-              showFeedback("Past load deleted.", 2000);
+              renderHistory();
+              renderFeedback();
+              showFeedback("⚠ Delete failed — could not update device storage.", 4200, true);
+              return;
             }
+            pastLoads = nextList;
+            renderHistory();
+            showFeedback("Past load deleted.", 2000);
           });
 
           actions.appendChild(copyBtn);
@@ -2116,9 +2147,14 @@
           hasEdits: calc.hasEdits,
           summary: buildSummaryText(state, calc)
         };
-        pastLoads = [entry, ...pastLoads].slice(0, MAX_HISTORY);
-        const saved = saveHistory(pastLoads);
-        return { archived: true, saved };
+        const nextList = [entry, ...pastLoads].slice(0, MAX_HISTORY);
+        const saved = saveHistory(nextList);
+        if (!saved) {
+          // Never leave a phantom unsaved entry in memory that vanishes on reload.
+          return { archived: false, saved: false };
+        }
+        pastLoads = nextList;
+        return { archived: true, saved: true };
       }
 
       function render() {
@@ -2285,20 +2321,39 @@
 
       function handleReset() {
         if (el.resetBtn.disabled) return;
-        if (!isConfirmingReset) {
-          isConfirmingReset = true;
+        if (resetMode === "idle") {
+          resetMode = "confirm";
           el.resetBtn.classList.add("confirming");
           el.resetBtn.textContent = "Tap again";
           showFeedback("Tap Reset again to save to Past Loads & start fresh.", RESET_CONFIRM_MS);
           resetConfirmTimer = setTimeout(() => {
-            cancelResetConfirm();
+            if (resetMode === "confirm") cancelResetConfirm();
           }, RESET_CONFIRM_MS);
           return;
         }
 
+        const forceClear = resetMode === "force";
+        if (resetConfirmTimer) {
+          clearTimeout(resetConfirmTimer);
+          resetConfirmTimer = null;
+        }
+
+        if (!forceClear) {
+          const archiveResult = archiveCurrentLoad(Date.now());
+          if (!archiveResult.saved) {
+            // Keep the active load on screen so proof is never lost; let the user copy it first
+            // and still allow clearing via "Reset anyway".
+            resetMode = "force";
+            el.resetBtn.classList.add("confirming");
+            el.resetBtn.textContent = "Reset anyway";
+            render();
+            showFeedback("⚠ Could not save to Past Loads — copy summary, then tap Reset anyway.", 0, true);
+            return;
+          }
+        }
+
         cancelResetConfirm();
         stopTicker();
-        const archiveResult = archiveCurrentLoad(Date.now());
         // Keep carrier's preferred freeHours and hourlyRate sticky, but ALWAYS reset freeTimeBasis to arrival
         // so the next load never silently inherits Appointment mode without an appointment time.
         state = {
@@ -2309,14 +2364,20 @@
         };
         el.editTimeHint.textContent = "Start the timer to adjust In or Out times.";
         el.editTimeHint.classList.remove("is-error");
-        if (archiveResult.archived && !archiveResult.saved) {
-          saveState(state);
-          render();
-          showFeedback("⚠ Reset done, but Past Loads could not save (storage blocked/full).", 4800);
+        const stateSaved = saveState(state);
+        render();
+        if (forceClear) {
+          showFeedback(
+            stateSaved
+              ? "Cleared without saving to Past Loads."
+              : "Cleared in memory (storage still unavailable).",
+            4000,
+            true
+          );
+        } else if (!stateSaved) {
+          showFeedback("Saved to Past Loads, but could not clear saved active timer.", 4500, true);
         } else {
-          persistAndRender(archiveResult.archived
-            ? "Saved to Past Loads & reset. Free time reset to Arrival."
-            : "Session reset. Free time reset to Arrival.");
+          showFeedback("Saved to Past Loads & reset. Free time reset to Arrival.", 2800);
         }
       }
 

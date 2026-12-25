@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE_NAME = "detention-timer-v3";
+const CACHE_NAME = "detention-timer-v4";
 const ASSETS = [
   "./",
   "./index.html",
